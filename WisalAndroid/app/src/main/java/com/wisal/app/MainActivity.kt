@@ -351,6 +351,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(listOf<String>()) }
     var cloudMessages by remember(person.uid) { mutableStateOf(emptyList<WisalMessage>()) }
+    var firstMessageSnapshot by remember(person.uid) { mutableStateOf(true) }
+    var knownMessageIds by remember(person.uid) { mutableStateOf(emptySet<String>()) }
     var sendError by remember { mutableStateOf("") }
     var otherTyping by remember { mutableStateOf(false) }
     var localTyping by remember { mutableStateOf(false) }
@@ -398,6 +400,20 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         } else onDispose { }
     }
 
+    LaunchedEffect(cloudMessages, person.uid) {
+        if (person.uid != null) {
+            val currentIds = cloudMessages.map { it.id }.toSet()
+            if (firstMessageSnapshot) {
+                knownMessageIds = currentIds
+                firstMessageSnapshot = false
+            } else {
+                val addedIncoming = cloudMessages.any { it.id !in knownMessageIds && it.senderId != myUid }
+                if (addedIncoming) WisalMessaging.playMessageTone()
+                knownMessageIds = currentIds
+            }
+        }
+    }
+
     LaunchedEffect(message, person.uid) {
         val otherUid = person.uid ?: return@LaunchedEffect
         if (message.isNotBlank()) {
@@ -420,20 +436,23 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (wallpaperIndex >= 6) Box(Modifier.fillMaxSize().background(Color(0x990B141A)))
         WisalChatDoodleWallpaper(Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().background(Color.Transparent).imePadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(modifier = Modifier.size(36.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
-            AvatarFor(person.name, 34, person.photoUrl)
-            Spacer(Modifier.width(10.dp))
+        Row(
+            Modifier.fillMaxWidth().height(48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(modifier = Modifier.size(34.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+            AvatarFor(person.name, 30, person.photoUrl)
+            Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f)) {
-                Text(person.name, color = Gold, fontWeight = FontWeight.Bold)
+                Text(person.name, color = Gold, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
                 Text(
                     when { person.uid == null -> "معاينة"; otherTyping -> "يكتب الآن..."; else -> "محادثة وصال" },
-                    color = if (otherTyping) Gold else Color(0xFF9EABC0), fontSize = 11.sp
+                    color = if (otherTyping) Gold else Color(0xFF9EABC0), fontSize = 10.sp, maxLines = 1
                 )
             }
-            IconButton(onClick = { sendError = "المكالمات الصوتية ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Call, null, tint = Color.White) }
-            IconButton(onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold) }
-            IconButton(onClick = { sendError = "مكالمات الفيديو ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Videocam, null, tint = Color.White) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { sendError = "المكالمات الصوتية ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold, modifier = Modifier.size(18.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { sendError = "مكالمات الفيديو ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Videocam, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -475,8 +494,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                     val read = item.readBy.contains(person.uid)
                                     Text(
                                         when { read -> "✓✓"; delivered -> "✓✓"; else -> "✓" },
-                                        color = if (read) Color(0xFF61C8FF) else Color(0xFFB8C6D8),
-                                        fontSize = 10.sp, textAlign = TextAlign.End,
+                                        color = if (read) Color(0xFF53BDEB) else Color(0xFFB8C6D8),
+                                        fontSize = 11.sp, textAlign = TextAlign.End,
                                         modifier = Modifier.align(Alignment.End)
                                     )
                                 }
@@ -513,7 +532,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 if (message.isNotBlank()) {
                     val outgoing = message.trim()
                     if (person.uid != null) {
-                        WisalMessaging.sendText(person.uid, outgoing) { sendError = it }
+                        WisalMessaging.sendText(person.uid, outgoing, onError = { sendError = it }, onSent = { WisalMessaging.playMessageTone() })
                     } else sent = sent + outgoing
                     message = ""
                 }
