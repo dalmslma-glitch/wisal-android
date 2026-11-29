@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +69,13 @@ private val people = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.statusBarColor = android.graphics.Color.rgb(7, 94, 84)
+        window.navigationBarColor = android.graphics.Color.rgb(11, 20, 26)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 901)
         }
@@ -310,10 +322,12 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         } else onDispose { }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex])) {
         if (wallpaperIndex == 6) WisalPosterImage("MOSQUE_STORY", Modifier.fillMaxSize(), ContentScale.Crop)
         if (wallpaperIndex == 7) WisalPosterImage("SPLASH_ART", Modifier.fillMaxSize(), ContentScale.Crop)
-        Column(Modifier.fillMaxSize().background(if (wallpaperIndex >= 6) Color(0xC80B141A) else ChatWallpapers[wallpaperIndex]).imePadding()) {
+        if (wallpaperIndex >= 6) Box(Modifier.fillMaxSize().background(Color(0x990B141A)))
+        WisalChatDoodleWallpaper(Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().background(Color.Transparent).imePadding()) {
         Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             AvatarFor(person.name, 40)
@@ -474,6 +488,54 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 }
             }
         }
+        }
+    }
+}
+
+
+@Composable
+fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stepX = size.width / 4.4f
+        val stepY = 112f
+        val line = Color.White.copy(alpha = 0.075f)
+        var row = 0
+        var y = 30f
+        while (y < size.height + 80f) {
+            var col = 0
+            var x = if (row % 2 == 0) 22f else stepX / 2f
+            while (x < size.width + 60f) {
+                when ((row + col) % 4) {
+                    0 -> {
+                        drawRoundRect(line, androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Size(34f, 23f), CornerRadius(8f), style = Stroke(2f))
+                        drawLine(line, androidx.compose.ui.geometry.Offset(x + 10f, y + 23f), androidx.compose.ui.geometry.Offset(x + 5f, y + 29f), 2f)
+                        drawLine(line, androidx.compose.ui.geometry.Offset(x + 5f, y + 29f), androidx.compose.ui.geometry.Offset(x + 16f, y + 23f), 2f)
+                    }
+                    1 -> {
+                        drawCircle(line, 13f, androidx.compose.ui.geometry.Offset(x + 15f, y + 12f), style = Stroke(2f))
+                        drawCircle(line, 2.5f, androidx.compose.ui.geometry.Offset(x + 11f, y + 10f))
+                        drawCircle(line, 2.5f, androidx.compose.ui.geometry.Offset(x + 20f, y + 10f))
+                    }
+                    2 -> {
+                        val bird = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(x, y + 17f)
+                            cubicTo(x + 9f, y + 2f, x + 14f, y + 7f, x + 19f, y + 15f)
+                            cubicTo(x + 24f, y + 6f, x + 30f, y + 3f, x + 38f, y + 14f)
+                            cubicTo(x + 29f, y + 12f, x + 25f, y + 20f, x + 19f, y + 23f)
+                            cubicTo(x + 13f, y + 19f, x + 8f, y + 14f, x, y + 17f)
+                        }
+                        drawPath(bird, line, style = Stroke(2f))
+                    }
+                    else -> {
+                        drawLine(line, androidx.compose.ui.geometry.Offset(x + 12f, y), androidx.compose.ui.geometry.Offset(x + 12f, y + 25f), 2f)
+                        drawLine(line, androidx.compose.ui.geometry.Offset(x, y + 12f), androidx.compose.ui.geometry.Offset(x + 24f, y + 12f), 2f)
+                    }
+                }
+                x += stepX
+                col++
+            }
+            y += stepY
+            row++
         }
     }
 }
