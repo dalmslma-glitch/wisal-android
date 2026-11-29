@@ -53,9 +53,9 @@ private val Ink = Color(0xFFE9EDEF)
 private val Muted = Color(0xFF8696A0)
 private val Panel = Color(0xFF202C33)
 private val ChatWallpapers = listOf(
-    Color(0xFF10231F), Color(0xFF0B141A), Color(0xFF2A2034),
-    Color(0xFF252525), Color(0xFF34271D), Color(0xFF183044),
-    Color(0xFF0B141A), Color(0xFF142A24)
+    Color(0xFFEFEAE2), Color(0xFFE7F0E9), Color(0xFFF0EAF2),
+    Color(0xFFE9ECEF), Color(0xFFF4E9DC), Color(0xFFE5EFF4),
+    Color(0xFFF1EDE5), Color(0xFFECE8E0)
 )
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "")
@@ -618,39 +618,67 @@ fun WisalEmojiPicker(onEmoji: (String) -> Unit) {
 @Composable
 fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val stepX = size.width / 4.4f
-        val stepY = 112f
-        val line = Color.White.copy(alpha = 0.075f)
+        val stepX = size.width / 4.2f
+        val stepY = 104f
+        // Soft olive-grey ink keeps the wallpaper light and readable, like a chat app background.
+        val ink = Color(0xFF71877B).copy(alpha = 0.19f)
+        val faint = Color(0xFF8B9A90).copy(alpha = 0.14f)
         var row = 0
-        var y = 30f
-        while (y < size.height + 80f) {
+        var y = 22f
+        while (y < size.height + 90f) {
             var col = 0
-            var x = if (row % 2 == 0) 22f else stepX / 2f
-            while (x < size.width + 60f) {
-                when ((row + col) % 4) {
+            var x = if (row % 2 == 0) 14f else stepX / 2f
+            while (x < size.width + 70f) {
+                when ((row * 3 + col) % 6) {
                     0 -> {
-                        drawRoundRect(line, androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Size(34f, 23f), CornerRadius(8f), style = Stroke(2f))
-                        drawLine(line, androidx.compose.ui.geometry.Offset(x + 10f, y + 23f), androidx.compose.ui.geometry.Offset(x + 5f, y + 29f), 2f)
-                        drawLine(line, androidx.compose.ui.geometry.Offset(x + 5f, y + 29f), androidx.compose.ui.geometry.Offset(x + 16f, y + 23f), 2f)
+                        // Rounded message bubble with two tiny text strokes.
+                        drawRoundRect(ink, androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Size(38f, 25f), CornerRadius(8f), style = Stroke(2f))
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(x + 10f, y + 25f), androidx.compose.ui.geometry.Offset(x + 5f, y + 31f), 2f)
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(x + 5f, y + 31f), androidx.compose.ui.geometry.Offset(x + 16f, y + 25f), 2f)
+                        drawLine(faint, androidx.compose.ui.geometry.Offset(x + 8f, y + 9f), androidx.compose.ui.geometry.Offset(x + 29f, y + 9f), 1.7f)
+                        drawLine(faint, androidx.compose.ui.geometry.Offset(x + 8f, y + 16f), androidx.compose.ui.geometry.Offset(x + 24f, y + 16f), 1.7f)
                     }
                     1 -> {
-                        drawCircle(line, 13f, androidx.compose.ui.geometry.Offset(x + 15f, y + 12f), style = Stroke(2f))
-                        drawCircle(line, 2.5f, androidx.compose.ui.geometry.Offset(x + 11f, y + 10f))
-                        drawCircle(line, 2.5f, androidx.compose.ui.geometry.Offset(x + 20f, y + 10f))
+                        // A small bird in flight, with a different wing shape from the old pattern.
+                        val bird = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(x, y + 19f)
+                            cubicTo(x + 8f, y + 5f, x + 14f, y + 7f, x + 19f, y + 17f)
+                            cubicTo(x + 25f, y + 3f, x + 34f, y + 5f, x + 41f, y + 16f)
+                            cubicTo(x + 31f, y + 12f, x + 26f, y + 22f, x + 19f, y + 25f)
+                            cubicTo(x + 12f, y + 22f, x + 7f, y + 16f, x, y + 19f)
+                        }
+                        drawPath(bird, ink, style = Stroke(2.1f))
+                        drawCircle(faint, 1.8f, androidx.compose.ui.geometry.Offset(x + 35f, y + 15f))
                     }
                     2 -> {
-                        val bird = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(x, y + 17f)
-                            cubicTo(x + 9f, y + 2f, x + 14f, y + 7f, x + 19f, y + 15f)
-                            cubicTo(x + 24f, y + 6f, x + 30f, y + 3f, x + 38f, y + 14f)
-                            cubicTo(x + 29f, y + 12f, x + 25f, y + 20f, x + 19f, y + 23f)
-                            cubicTo(x + 13f, y + 19f, x + 8f, y + 14f, x, y + 17f)
+                        // Tiny outgoing message with a double tick.
+                        drawRoundRect(faint, androidx.compose.ui.geometry.Offset(x + 3f, y + 3f), androidx.compose.ui.geometry.Size(33f, 22f), CornerRadius(7f), style = Stroke(2f))
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(x + 20f, y + 16f), androidx.compose.ui.geometry.Offset(x + 24f, y + 20f), 1.8f)
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(x + 24f, y + 20f), androidx.compose.ui.geometry.Offset(x + 31f, y + 11f), 1.8f)
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(x + 25f, y + 16f), androidx.compose.ui.geometry.Offset(x + 28f, y + 19f), 1.5f)
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(x + 28f, y + 19f), androidx.compose.ui.geometry.Offset(x + 34f, y + 11f), 1.5f)
+                    }
+                    3 -> {
+                        // A little speech bubble pair.
+                        drawRoundRect(ink, androidx.compose.ui.geometry.Offset(x + 2f, y + 5f), androidx.compose.ui.geometry.Size(25f, 18f), CornerRadius(7f), style = Stroke(1.8f))
+                        drawRoundRect(faint, androidx.compose.ui.geometry.Offset(x + 15f, y + 17f), androidx.compose.ui.geometry.Size(25f, 18f), CornerRadius(7f), style = Stroke(1.8f))
+                    }
+                    4 -> {
+                        // Stylized feather / bird wing.
+                        val feather = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(x + 3f, y + 27f)
+                            cubicTo(x + 9f, y + 4f, x + 29f, y + 1f, x + 38f, y + 8f)
+                            cubicTo(x + 29f, y + 26f, x + 16f, y + 30f, x + 3f, y + 27f)
                         }
-                        drawPath(bird, line, style = Stroke(2f))
+                        drawPath(feather, faint, style = Stroke(2f))
+                        drawLine(ink, androidx.compose.ui.geometry.Offset(x + 5f, y + 26f), androidx.compose.ui.geometry.Offset(x + 31f, y + 8f), 1.5f)
                     }
                     else -> {
-                        drawLine(line, androidx.compose.ui.geometry.Offset(x + 12f, y), androidx.compose.ui.geometry.Offset(x + 12f, y + 25f), 2f)
-                        drawLine(line, androidx.compose.ui.geometry.Offset(x, y + 12f), androidx.compose.ui.geometry.Offset(x + 24f, y + 12f), 2f)
+                        // Three small dots and a tiny heart-like accent.
+                        drawCircle(ink, 2.2f, androidx.compose.ui.geometry.Offset(x + 7f, y + 15f))
+                        drawCircle(ink, 2.2f, androidx.compose.ui.geometry.Offset(x + 17f, y + 15f))
+                        drawCircle(ink, 2.2f, androidx.compose.ui.geometry.Offset(x + 27f, y + 15f))
+                        drawCircle(faint, 3.5f, androidx.compose.ui.geometry.Offset(x + 38f, y + 6f), style = Stroke(1.5f))
                     }
                 }
                 x += stepX
