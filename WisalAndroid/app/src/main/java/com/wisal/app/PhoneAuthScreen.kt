@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,9 +31,9 @@ import com.google.i18n.phonenumbers.PhoneNumberUtil
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-private val AuthOrange = Color(0xFFE7A84B)
-private val AuthBackground = Color(0xFF090D18)
-private val AuthPanel = Color(0xFF151D2D)
+private val AuthOrange = Color(0xFF25D366)
+private val AuthBackground = Color(0xFF0B141A)
+private val AuthPanel = Color(0xFF202C33)
 
 private data class WisalCountry(val region: String, val name: String, val dialCode: Int) {
     val flag: String get() = region.uppercase(Locale.ROOT).map {
@@ -99,6 +100,8 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = AuthOrange, background = AuthBackground, surface = AuthPanel)) {
         CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             Box(Modifier.fillMaxSize().background(AuthBackground)) {
+                WisalPosterImage("MOSQUE_STORY", Modifier.fillMaxSize(), ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(Color(0xD90B141A)))
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
