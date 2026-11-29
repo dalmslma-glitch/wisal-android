@@ -79,6 +79,15 @@ service cloud.firestore {
         && request.resource.data.lastSenderId == request.auth.uid;
       allow delete: if false;
 
+      match /typing/{userId} {
+        allow read: if isMember(chatId);
+        allow create, update: if isMember(chatId)
+          && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['isTyping', 'updatedAt'])
+          && request.resource.data.isTyping is bool;
+        allow delete: if isMember(chatId) && request.auth.uid == userId;
+      }
+
       match /messages/{messageId} {
         allow read: if isMember(chatId);
         allow create: if isMember(chatId)
