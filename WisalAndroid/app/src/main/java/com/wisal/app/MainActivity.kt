@@ -1089,27 +1089,66 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
 @Composable
 fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     val account = FirebaseAuth.getInstance().currentUser
+    var section by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
+    val options = listOf(
+        "الحساب" to "رقم الهاتف ومعرّف حسابك",
+        "الخصوصية" to "معلومات حول حماية حسابك",
+        "المحادثات" to "الرسائل والوسائط والخلفيات",
+        "الإشعارات" to "تنبيهات وصال وأذون الهاتف",
+        "المساعدة" to "معلومات التطبيق والدعم"
+    )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إعدادات وصال", color = Ink, fontWeight = FontWeight.Bold) },
+        title = { Text(if (section.isBlank()) "إعدادات وصال" else section, color = Ink, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("الحساب", color = Gold, fontWeight = FontWeight.Bold)
-                Text(account?.email ?: account?.phoneNumber ?: "حساب وصال", color = Ink)
-                Text("معرّف الحساب: ${account?.uid?.take(12) ?: "غير متاح"}…", color = Muted, fontSize = 11.sp)
-                HorizontalDivider(color = Color(0xFF444444))
-                Text("الشركة المطوّرة: ASTOH", color = Gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("الخصوصية: لا تشارك رمز الدخول أو كلمة المرور مع أي شخص.", color = Ink, fontSize = 13.sp)
-                Text("اللغات الإضافية وتشفير طرف إلى طرف والمكالمات تحتاج إلى تطوير واختبار مستقل قبل إعلان جاهزيتها.", color = Muted, fontSize = 12.sp)
-                if (confirmSignOut) Text("هل تريد تسجيل الخروج من هذا الحساب؟", color = Color(0xFFFFB4AB))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (section.isBlank()) {
+                    Text(account?.phoneNumber ?: account?.email ?: "حساب وصال", color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text("معرّف الحساب: ${account?.uid?.take(12) ?: "غير متاح"}…", color = Muted, fontSize = 11.sp)
+                    HorizontalDivider(color = Color(0xFFE6E9EB))
+                    options.forEach { (name, subtitle) ->
+                        TextButton(onClick = { section = name }, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(name, color = Ink, fontWeight = FontWeight.SemiBold)
+                                Text(subtitle, color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Text("ASTOH  •  WISAL", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                } else {
+                    when (section) {
+                        "الحساب" -> {
+                            Text("رقم الهاتف: ${account?.phoneNumber ?: "غير متاح"}", color = Ink)
+                            Text("يمكنك تغيير اسمك وصورتك من صفحة «حسابي». لا تشارك رمز التحقق مع أي شخص.", color = Muted, fontSize = 13.sp)
+                        }
+                        "الخصوصية" -> {
+                            Text("لا نعرض رقم هاتفك في البحث العام؛ يظهر اسمك وصورتك العامة فقط.", color = Ink, fontSize = 13.sp)
+                            Text("إيصالات القراءة تُحدّث عند فتح المحادثة. إعدادات الحظر والتشفير الطرفي تحتاج إلى استكمال قبل اعتبارها متاحة.", color = Muted, fontSize = 12.sp)
+                        }
+                        "المحادثات" -> {
+                            Text("يمكنك اختيار خلفية لكل محادثة من زر الخلفية أعلى المحادثة، وإرسال الصور والفيديو والملفات والرسائل الصوتية.", color = Ink, fontSize = 13.sp)
+                            Text("حد رفع الملف الحالي 25 ميغابايت.", color = Muted, fontSize = 12.sp)
+                        }
+                        "الإشعارات" -> {
+                            Text("اسمح بإشعارات WISAL من إعدادات أندرويد حتى يتمكن الهاتف من عرض التنبيهات.", color = Ink, fontSize = 13.sp)
+                            Text("وصول التنبيهات يعتمد أيضاً على إعداد خدمة الإرسال في الخادم، لذلك لا نعلنها مكتملة قبل اختبارها.", color = Muted, fontSize = 12.sp)
+                        }
+                        else -> {
+                            Text("WISAL تطبيق مراسلة من ASTOH.", color = Ink, fontSize = 13.sp)
+                            Text("نواصل تطوير الرسائل الصوتية والملفات والخصوصية والاتصال. بعض الميزات تحتاج اختباراً بين حسابين قبل إعلان جاهزيتها.", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (confirmSignOut) Text("هل تريد تسجيل الخروج من هذا الحساب؟", color = Color(0xFFD32F2F))
             }
         },
         confirmButton = {
-            if (confirmSignOut) TextButton(onClick = onSignOut) { Text("تأكيد الخروج", color = Color(0xFFFF8A80)) }
-            else TextButton(onClick = { confirmSignOut = true }) { Text("تسجيل الخروج", color = Color(0xFFFF8A80)) }
+            if (confirmSignOut) TextButton(onClick = onSignOut) { Text("تأكيد الخروج", color = Color(0xFFD32F2F)) }
+            else if (section.isNotBlank()) TextButton(onClick = { section = "" }) { Text("رجوع", color = Navy) }
+            else TextButton(onClick = { confirmSignOut = true }) { Text("تسجيل الخروج", color = Color(0xFFD32F2F)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق", color = Gold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (section.isBlank()) "إغلاق" else "إغلاق الإعدادات", color = Navy) } },
         containerColor = Color.White,
         titleContentColor = Ink,
         textContentColor = Ink
@@ -1119,15 +1158,38 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
 @Composable
 fun ProfilePage() {
     val user = FirebaseAuth.getInstance().currentUser
+    val context = LocalContext.current
     var displayName by remember(user?.uid) { mutableStateOf(user?.displayName.orEmpty()) }
+    var photoUrl by remember(user?.uid) { mutableStateOf(user?.photoUrl?.toString().orEmpty()) }
     var saving by remember { mutableStateOf(false) }
+    var photoSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            photoSaving = true
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            WisalMessaging.updateMyPhoto(uri, mime, "wisal-profile-${System.currentTimeMillis()}.jpg", displayName) { ok, result ->
+                photoSaving = false
+                if (ok) {
+                    photoUrl = result.orEmpty()
+                    feedback = "تم تحديث صورتك الشخصية."
+                } else feedback = result ?: "تعذر تغيير الصورة."
+            }
+        }
+    }
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(16.dp))
-        Avatar(displayName.take(2).ifBlank { "وص" }, 96)
+        AvatarFor(displayName.take(2).ifBlank { "وص" }, 96, photoUrl)
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { photoPicker.launch("image/*") }, enabled = !photoSaving) {
+            if (photoSaving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            else Icon(Icons.Default.PhotoCamera, contentDescription = null)
+            Spacer(Modifier.width(7.dp))
+            Text(if (photoSaving) "جارٍ رفع الصورة…" else "تغيير الصورة الشخصية")
+        }
         Spacer(Modifier.height(14.dp))
         Text("ملفي الشخصي", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink)
         Text(user?.phoneNumber ?: user?.email ?: "حساب وصال", color = Muted, fontSize = 12.sp)
