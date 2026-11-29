@@ -40,15 +40,15 @@ import kotlinx.coroutines.delay
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessaging
 
-private val Navy = Color(0xFF090909)
-private val Navy2 = Color(0xFFFF8A00)
-private val Gold = Color(0xFFFF8A00)
-private val Cream = Color(0xFF121212)
-private val Ink = Color(0xFFF2F2F2)
-private val Muted = Color(0xFF929292)
-private val Panel = Color(0xFF242424)
+private val Navy = Color(0xFF075E54)
+private val Navy2 = Color(0xFF25D366)
+private val Gold = Color(0xFF25D366)
+private val Cream = Color(0xFF0B141A)
+private val Ink = Color(0xFFE9EDEF)
+private val Muted = Color(0xFF8696A0)
+private val Panel = Color(0xFF202C33)
 private val ChatWallpapers = listOf(
-    Color(0xFF10231F), Color(0xFF17243A), Color(0xFF2A2034),
+    Color(0xFF10231F), Color(0xFF0B141A), Color(0xFF2A2034),
     Color(0xFF252525), Color(0xFF34271D), Color(0xFF183044)
 )
 
@@ -309,8 +309,11 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         } else onDispose { }
     }
 
-    Column(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex]).imePadding()) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxSize()) {
+        if (wallpaperIndex == 6) WisalPosterImage("MOSQUE_STORY", Modifier.fillMaxSize(), ContentScale.Crop)
+        if (wallpaperIndex == 7) WisalPosterImage("SPLASH_ART", Modifier.fillMaxSize(), ContentScale.Crop)
+        Column(Modifier.fillMaxSize().background(if (wallpaperIndex >= 6) Color(0xC80B141A) else ChatWallpapers[wallpaperIndex]).imePadding()) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             AvatarFor(person.name, 40)
             Spacer(Modifier.width(10.dp))
@@ -334,7 +337,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     val mine = item.senderId == myUid
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
                         Surface(
-                            color = if (mine) Color(0xFF234B43) else Color(0xFF202C3D),
+                            color = if (mine) Color(0xFF005C4B) else Color(0xFF202C33),
                             shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp)) {
@@ -378,8 +381,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
         }
         Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
-            IconButton(onClick = {
+            IconButton(modifier = Modifier.size(40.dp), onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
+            IconButton(modifier = Modifier.size(40.dp), onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
                 else showAttachmentOptions = true
             }, enabled = !uploadingImage) {
@@ -396,7 +399,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     focusedContainerColor = Panel, unfocusedContainerColor = Panel, cursorColor = Gold
                 )
             )
-            IconButton(onClick = {
+            IconButton(modifier = Modifier.size(40.dp), onClick = {
                 if (message.isNotBlank()) {
                     val outgoing = message.trim()
                     if (person.uid != null) {
@@ -467,6 +470,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     }
                 }
             }
+        }
         }
     }
 }
