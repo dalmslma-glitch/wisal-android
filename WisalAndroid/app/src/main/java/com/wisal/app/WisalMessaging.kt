@@ -10,6 +10,8 @@ import java.security.MessageDigest
 import com.google.firebase.FirebaseApp
 import android.os.Handler
 import android.os.Looper
+import android.media.AudioManager
+import android.media.ToneGenerator
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -168,7 +170,7 @@ object WisalMessaging {
         return { registration.remove() }
     }
 
-    fun sendText(otherUid: String, text: String, onError: (String) -> Unit = {}) {
+    fun sendText(otherUid: String, text: String, onError: (String) -> Unit = {}, onSent: () -> Unit = {}) {
         val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -195,6 +197,14 @@ object WisalMessaging {
                     }
                     .addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال الرسالة.") }
             }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.") }
+    }
+
+    fun playMessageTone() {
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, 110)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 250)
+        }
     }
 
     private const val MEDIA_WORKER_BASE_URL = "https://wisal-android.dalmslma.workers.dev"
