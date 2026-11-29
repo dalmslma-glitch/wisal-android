@@ -412,7 +412,6 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 knownMessageIds = currentIds
             }
             WisalMessaging.markRead(person.uid!!)
-            }
         }
     }
 
