@@ -144,7 +144,7 @@ object WisalMessaging {
             }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.") }
     }
 
-    private const val MEDIA_WORKER_BASE_URL = "https://SET-YOUR-WISAL-WORKER-URL.workers.dev"
+    private const val MEDIA_WORKER_BASE_URL = "https://wisal-android.dalmslma.workers.dev"
     private val mediaExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
