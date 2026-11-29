@@ -59,6 +59,7 @@ object WisalMessaging {
             "phone" to (user.phoneNumber ?: ""),
             "email" to (user.email ?: ""),
             "displayName" to (displayName.ifBlank { user.displayName ?: "" }),
+            "photoUrl" to (user.photoUrl?.toString() ?: ""),
             "updatedAt" to FieldValue.serverTimestamp()
         )
         db.collection("users").document(user.uid)
