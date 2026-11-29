@@ -1,6 +1,9 @@
 package com.wisal.app
 
 import android.os.Bundle
+import android.media.MediaRecorder
+import android.net.Uri
+import java.io.File
 import android.content.Intent
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -46,16 +49,16 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessaging
 
 private val Navy = Color(0xFF075E54)
-private val Navy2 = Color(0xFF25D366)
+private val Navy2 = Color(0xFF128C7E)
 private val Gold = Color(0xFF25D366)
-private val Cream = Color(0xFF0B141A)
-private val Ink = Color(0xFFE9EDEF)
-private val Muted = Color(0xFF8696A0)
-private val Panel = Color(0xFF202C33)
+private val Cream = Color(0xFFF7F8FA)
+private val Ink = Color(0xFF111B21)
+private val Muted = Color(0xFF667781)
+private val Panel = Color.White
 private val ChatWallpapers = listOf(
-    Color(0xFFEFEAE2), Color(0xFFE7F0E9), Color(0xFFF0EAF2),
-    Color(0xFFE9ECEF), Color(0xFFF4E9DC), Color(0xFFE5EFF4),
-    Color(0xFFF1EDE5), Color(0xFFECE8E0)
+    Color(0xFFFFFFFF), Color(0xFFFCFDFC), Color(0xFFF8FBF9),
+    Color(0xFFFAFAFA), Color(0xFFFFFEFC), Color(0xFFF7FAFB),
+    Color(0xFFFFFFFF), Color(0xFFFBFCFC)
 )
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "")
@@ -134,7 +137,7 @@ fun WisalApp(onSignOut: () -> Unit) {
                 Scaffold(
                     containerColor = Cream,
                     bottomBar = {
-                        NavigationBar(modifier = Modifier.navigationBarsPadding(), containerColor = Color(0xFF101010), contentColor = Gold) {
+                        NavigationBar(modifier = Modifier.navigationBarsPadding(), containerColor = Color.White, contentColor = Ink) {
                             val tabs = listOf(
                                 "الدردشات" to Icons.Default.ChatBubble,
                                 "الحالات" to Icons.Default.Circle,
@@ -151,7 +154,7 @@ fun WisalApp(onSignOut: () -> Unit) {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Gold, selectedTextColor = Gold,
                                         unselectedIconColor = Color(0xFF777777), unselectedTextColor = Color(0xFF777777),
-                                        indicatorColor = Color(0xFF302015)
+                                        indicatorColor = Color(0xFFE7F5EC)
                                     )
                                 )
                             }
@@ -251,7 +254,7 @@ fun Chats(onOpen: (Person) -> Unit) {
             leadingIcon = { Icon(Icons.Default.Search, null, tint = Gold) },
             shape = RoundedCornerShape(22.dp), singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedTextColor = Ink, unfocusedTextColor = Ink,
                 focusedBorderColor = Gold, unfocusedBorderColor = Color.Transparent,
                 focusedContainerColor = Panel, unfocusedContainerColor = Panel,
                 cursorColor = Gold
@@ -279,7 +282,7 @@ fun Chats(onOpen: (Person) -> Unit) {
 @Composable
 fun StatusStrip() {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp)) {
-        Text("الحالات", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("الحالات", Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             listOf("أنت", "Menna", "Shaker", "Sohaila", "محمد").forEachIndexed { index, label ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(54.dp)) {
@@ -304,7 +307,7 @@ fun ChatRow(person: Person, onClick: () -> Unit) {
         AvatarFor(person.name, 44, person.photoUrl)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(person.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(person.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
             Text(person.message, color = Muted, fontSize = 12.sp, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -524,9 +527,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp), placeholder = { Text("اكتب رسالة...", color = Muted, fontSize = 13.sp) },
                 shape = RoundedCornerShape(24.dp), singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                    focusedTextColor = Ink, unfocusedTextColor = Ink,
                     focusedBorderColor = Gold, unfocusedBorderColor = Color.Transparent,
-                    focusedContainerColor = Panel, unfocusedContainerColor = Panel, cursorColor = Gold
+                    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, cursorColor = Gold
                 )
             )
             IconButton(modifier = Modifier.size(36.dp), onClick = {
@@ -694,8 +697,8 @@ fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
 @Composable
 fun Bubble(text: String, mine: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
-        Surface(color = if (mine) Gold else Panel, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
-            Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = if (mine) Color.Black else Color.White, fontSize = 14.sp)
+        Surface(color = if (mine) Color(0xFFD9FDD3) else Color.White, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
+            Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Ink, fontSize = 14.sp)
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -704,7 +707,7 @@ fun Bubble(text: String, mine: Boolean) {
 @Composable
 fun StatusPage() {
     Column(Modifier.fillMaxSize().padding(18.dp)) {
-        Text("الحالات", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("الحالات", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
         Text("شارك لحظاتك مع جهات اتصالك.", color = Muted)
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -745,7 +748,7 @@ fun GroupsPage(onOpen: (WisalGroup) -> Unit) {
     Column(Modifier.fillMaxSize().padding(18.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("مجموعات وصال", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("مجموعات وصال", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
                 Text("مجموعاتك ومحادثاتها", color = Muted, fontSize = 12.sp)
             }
             Button(onClick = { showCreate = true }, colors = ButtonDefaults.buttonColors(containerColor = Gold)) {
@@ -764,7 +767,7 @@ fun GroupsPage(onOpen: (WisalGroup) -> Unit) {
                         Avatar("مج", 48)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(group.name, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(group.name, color = Ink, fontWeight = FontWeight.Bold)
                             Text(group.lastMessage.ifBlank { "مجموعة جديدة" }, color = Muted, fontSize = 12.sp, maxLines = 1)
                         }
                         Text("${group.members.size} عضو", color = Muted, fontSize = 11.sp)
@@ -997,7 +1000,7 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             AvatarFor(user.displayName.ifBlank { "وصال" }, 48, user.photoUrl)
                             Spacer(Modifier.width(12.dp))
-                            Text(user.displayName.ifBlank { "مستخدم وصال" }, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(user.displayName.ifBlank { "مستخدم وصال" }, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.Chat, contentDescription = "فتح المحادثة", tint = Gold)
                         }
                     }
@@ -1014,15 +1017,15 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     var confirmSignOut by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إعدادات وصال", color = Color.White, fontWeight = FontWeight.Bold) },
+        title = { Text("إعدادات وصال", color = Ink, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("الحساب", color = Gold, fontWeight = FontWeight.Bold)
-                Text(account?.email ?: account?.phoneNumber ?: "حساب وصال", color = Color.White)
+                Text(account?.email ?: account?.phoneNumber ?: "حساب وصال", color = Ink)
                 Text("معرّف الحساب: ${account?.uid?.take(12) ?: "غير متاح"}…", color = Muted, fontSize = 11.sp)
                 HorizontalDivider(color = Color(0xFF444444))
                 Text("الشركة المطوّرة: ASTOH", color = Gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("الخصوصية: لا تشارك رمز الدخول أو كلمة المرور مع أي شخص.", color = Color.White, fontSize = 13.sp)
+                Text("الخصوصية: لا تشارك رمز الدخول أو كلمة المرور مع أي شخص.", color = Ink, fontSize = 13.sp)
                 Text("اللغات الإضافية وتشفير طرف إلى طرف والمكالمات تحتاج إلى تطوير واختبار مستقل قبل إعلان جاهزيتها.", color = Muted, fontSize = 12.sp)
                 if (confirmSignOut) Text("هل تريد تسجيل الخروج من هذا الحساب؟", color = Color(0xFFFFB4AB))
             }
@@ -1032,9 +1035,9 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
             else TextButton(onClick = { confirmSignOut = true }) { Text("تسجيل الخروج", color = Color(0xFFFF8A80)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إغلاق", color = Gold) } },
-        containerColor = Color(0xFF242424),
-        titleContentColor = Color.White,
-        textContentColor = Color.White
+        containerColor = Color.White,
+        titleContentColor = Ink,
+        textContentColor = Ink
     )
 }
 
@@ -1051,7 +1054,7 @@ fun ProfilePage() {
         Spacer(Modifier.height(16.dp))
         Avatar(displayName.take(2).ifBlank { "وص" }, 96)
         Spacer(Modifier.height(14.dp))
-        Text("ملفي الشخصي", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("ملفي الشخصي", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Ink)
         Text(user?.phoneNumber ?: user?.email ?: "حساب وصال", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(18.dp))
         OutlinedTextField(
