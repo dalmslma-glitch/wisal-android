@@ -121,16 +121,26 @@ object WisalMessaging {
             .joinToString("") { "%02x".format(it) }
     }
 
-    fun findUserByPhone(phone: String, onResult: (WisalUser?, String?) -> Unit) {
-        val normalized = phone.trim().replace(" ", "")
-        if (normalized.isBlank()) { onResult(null, "أدخل رقم الهاتف مع مفتاح الدولة."); return }
-        db.collection("users").whereEqualTo("phone", normalized).limit(1).get()
+    fun searchPublicProfiles(name: String, onResult: (List<WisalPublicProfile>, String?) -> Unit) {
+        val query = name.trim()
+        if (query.length < 2) {
+            onResult(emptyList(), "اكتب حرفين على الأقل للبحث عن مستخدم.")
+            return
+        }
+        db.collection("publicProfiles")
+            .orderBy("displayName")
+            .startAt(query)
+            .endAt(query + "\uf8ff")
+            .limit(20)
+            .get()
             .addOnSuccessListener { result ->
-                val item = result.documents.firstOrNull()
-                if (item == null || item.id == auth.currentUser?.uid) onResult(null, "لم نعثر على حساب وصال بهذا الرقم.")
-                else onResult(item.toObject(WisalUser::class.java)?.copy(uid = item.id), null)
+                val myUid = auth.currentUser?.uid
+                val profiles = result.documents
+                    .filter { it.id != myUid }
+                    .mapNotNull { doc -> doc.toObject(WisalPublicProfile::class.java)?.copy(uid = doc.id) }
+                onResult(profiles, if (profiles.isEmpty()) "لم نعثر على مستخدم بهذا الاسم. تأكد أن الشخص أكمل إعداد ملفه الشخصي." else null)
             }
-            .addOnFailureListener { onResult(null, it.localizedMessage ?: "تعذر البحث عن الحساب.") }
+            .addOnFailureListener { onResult(emptyList(), it.localizedMessage ?: "تعذر البحث عن المستخدمين.") }
     }
 
     fun observeMessages(otherUid: String, onChange: (List<WisalMessage>) -> Unit, onError: (String) -> Unit): () -> Unit {
