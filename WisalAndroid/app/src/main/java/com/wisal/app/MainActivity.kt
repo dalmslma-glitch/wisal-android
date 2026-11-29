@@ -353,6 +353,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var sent by remember { mutableStateOf(listOf<String>()) }
     var cloudMessages by remember(person.uid) { mutableStateOf(emptyList<WisalMessage>()) }
     var sendError by remember { mutableStateOf("") }
+    var otherTyping by remember { mutableStateOf(false) }
+    var localTyping by remember { mutableStateOf(false) }
     var uploadingImage by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var showWallpaperPicker by remember { mutableStateOf(false) }
@@ -378,14 +380,35 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     DisposableEffect(person.uid) {
         val otherUid = person.uid
         if (otherUid != null) {
+            val stopTyping = WisalMessaging.observeTyping(otherUid) { otherTyping = it }
             val stop = WisalMessaging.observeMessages(
                 otherUid,
                 onChange = { cloudMessages = it },
                 onError = { sendError = it }
             )
             WisalMessaging.markRead(otherUid)
-            onDispose { stop() }
+            onDispose {
+                stop()
+                stopTyping()
+                WisalMessaging.setTyping(otherUid, false)
+            }
         } else onDispose { }
+    }
+
+    LaunchedEffect(message, person.uid) {
+        val otherUid = person.uid ?: return@LaunchedEffect
+        if (message.isNotBlank()) {
+            if (!localTyping) {
+                localTyping = true
+                WisalMessaging.setTyping(otherUid, true)
+            }
+            delay(1800)
+            WisalMessaging.setTyping(otherUid, false)
+            localTyping = false
+        } else if (localTyping) {
+            WisalMessaging.setTyping(otherUid, false)
+            localTyping = false
+        }
     }
 
     Box(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex])) {
@@ -400,7 +423,10 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(person.name, color = Gold, fontWeight = FontWeight.Bold)
-                Text(if (person.uid == null) "معاينة" else "محادثة وصال", color = Color(0xFF9EABC0), fontSize = 11.sp)
+                Text(
+                    when { person.uid == null -> "معاينة"; otherTyping -> "يكتب الآن..."; else -> "محادثة وصال" },
+                    color = if (otherTyping) Gold else Color(0xFF9EABC0), fontSize = 11.sp
+                )
             }
             IconButton(onClick = { sendError = "المكالمات الصوتية ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Call, null, tint = Color.White) }
             IconButton(onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold) }
