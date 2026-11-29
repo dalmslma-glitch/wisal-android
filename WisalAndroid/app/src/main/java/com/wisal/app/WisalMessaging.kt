@@ -157,14 +157,9 @@ object WisalMessaging {
             onChange(messages)
             snapshot?.documents?.filter { doc ->
                 val sender = doc.getString("senderId")
-                sender != myUid && !(doc.get("readBy") as? List<*>)?.contains(myUid).orFalse()
+                sender != myUid && !(doc.get("deliveredTo") as? List<*>)?.contains(myUid).orFalse()
             }?.forEach { doc ->
-                doc.reference.update(
-                    mapOf(
-                        "deliveredTo" to FieldValue.arrayUnion(myUid),
-                        "readBy" to FieldValue.arrayUnion(myUid)
-                    )
-                )
+                doc.reference.update("deliveredTo", FieldValue.arrayUnion(myUid))
             }
         }
         return { registration.remove() }
@@ -458,14 +453,9 @@ object WisalMessaging {
                 onChange(documents.mapNotNull { doc -> doc.toObject(WisalMessage::class.java)?.copy(id = doc.id) })
                 documents.filter { doc ->
                     doc.getString("senderId") != me &&
-                        !(doc.get("readBy") as? List<*>)?.contains(me).orFalse()
+                        !(doc.get("deliveredTo") as? List<*>)?.contains(me).orFalse()
                 }.forEach { doc ->
-                    doc.reference.update(
-                        mapOf(
-                            "deliveredTo" to FieldValue.arrayUnion(me),
-                            "readBy" to FieldValue.arrayUnion(me)
-                        )
-                    )
+                    doc.reference.update("deliveredTo", FieldValue.arrayUnion(me))
                 }
             }
         return { registration.remove() }
@@ -474,6 +464,16 @@ object WisalMessaging {
     fun markRead(otherUid: String) {
         val me = auth.currentUser?.uid ?: return
         db.collection("chats").document(chatId(otherUid)).collection("messages")
+            .whereNotEqualTo("senderId", me).get().addOnSuccessListener { result ->
+                result.documents.forEach { doc ->
+                    doc.reference.update("readBy", FieldValue.arrayUnion(me))
+                }
+            }
+    }
+
+    fun markGroupRead(groupId: String) {
+        val me = auth.currentUser?.uid ?: return
+        db.collection("groups").document(groupId).collection("messages")
             .whereNotEqualTo("senderId", me).get().addOnSuccessListener { result ->
                 result.documents.forEach { doc ->
                     doc.reference.update("readBy", FieldValue.arrayUnion(me))
