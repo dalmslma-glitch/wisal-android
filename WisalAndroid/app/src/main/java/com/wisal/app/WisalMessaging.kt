@@ -321,20 +321,84 @@ object WisalMessaging {
         val group = db.collection("groups").document(groupId)
         group.collection("messages").add(hashMapOf(
             "senderId" to me, "text" to clean, "type" to "text",
-            "createdAt" to System.currentTimeMillis()
+            "createdAt" to System.currentTimeMillis(),
+            "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
         )).addOnSuccessListener {
             group.update(mapOf("lastMessage" to clean, "updatedAt" to System.currentTimeMillis()))
         }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال رسالة المجموعة.") }
     }
 
+    fun sendGroupAttachment(
+        groupId: String,
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        onError: (String) -> Unit = {},
+        onComplete: () -> Unit = {}
+    ) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); onComplete(); return }
+        val group = db.collection("groups").document(groupId)
+        val safeName = fileName.ifBlank { "attachment" }.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+        val kind = when {
+            mimeType.startsWith("image/") -> "image"
+            mimeType.startsWith("video/") -> "video"
+            mimeType.startsWith("audio/") -> "audio"
+            else -> "file"
+        }
+        val preview = when (kind) {
+            "image" -> "📷 صورة"
+            "video" -> "🎬 فيديو"
+            "audio" -> "🎵 مقطع صوتي"
+            else -> "📎 $fileName"
+        }
+        group.get().addOnSuccessListener { snapshot ->
+            val members = snapshot.get("members") as? List<*> ?: emptyList<Any>()
+            if (!snapshot.exists() || me !in members) {
+                onError("أنت لست عضواً في هذه المجموعة.")
+                onComplete()
+                return@addOnSuccessListener
+            }
+            uploadToB2(uri, mimeType, safeName) { mediaUrl, problem ->
+                if (mediaUrl == null) {
+                    onError(problem ?: "تعذر رفع مرفق المجموعة.")
+                    onComplete()
+                    return@uploadToB2
+                }
+                group.collection("messages").add(hashMapOf(
+                    "senderId" to me, "text" to preview, "mediaUrl" to mediaUrl,
+                    "fileName" to fileName, "type" to kind,
+                    "createdAt" to System.currentTimeMillis(),
+                    "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
+                )).addOnSuccessListener {
+                    group.update(mapOf("lastMessage" to preview, "updatedAt" to System.currentTimeMillis()))
+                }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال مرفق المجموعة.") }
+                    .addOnCompleteListener { onComplete() }
+            }
+        }.addOnFailureListener {
+            onError(it.localizedMessage ?: "تعذر التحقق من عضوية المجموعة.")
+            onComplete()
+        }
+    }
+
     fun observeGroupMessages(groupId: String, onChange: (List<WisalMessage>) -> Unit, onError: (String) -> Unit): () -> Unit {
+        val me = auth.currentUser?.uid ?: return {}
         val registration = db.collection("groups").document(groupId).collection("messages")
             .orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(200)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) { onError(error.localizedMessage ?: "تعذر تحميل رسائل المجموعة."); return@addSnapshotListener }
-                onChange(snapshot?.documents?.mapNotNull { doc ->
-                    doc.toObject(WisalMessage::class.java)?.copy(id = doc.id)
-                }.orEmpty())
+                val documents = snapshot?.documents.orEmpty()
+                onChange(documents.mapNotNull { doc -> doc.toObject(WisalMessage::class.java)?.copy(id = doc.id) })
+                documents.filter { doc ->
+                    doc.getString("senderId") != me &&
+                        !(doc.get("readBy") as? List<*>)?.contains(me).orFalse()
+                }.forEach { doc ->
+                    doc.reference.update(
+                        mapOf(
+                            "deliveredTo" to FieldValue.arrayUnion(me),
+                            "readBy" to FieldValue.arrayUnion(me)
+                        )
+                    )
+                }
             }
         return { registration.remove() }
     }
