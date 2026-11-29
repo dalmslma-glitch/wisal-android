@@ -22,6 +22,11 @@ data class WisalUser(
     val photoUrl: String = "",
     val lastSeen: Long = 0L
 )
+data class WisalPublicProfile(
+    val uid: String = "",
+    val displayName: String = "",
+    val photoUrl: String = ""
+)
 
 data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "")
 data class WisalChatPreview(
@@ -72,8 +77,23 @@ object WisalMessaging {
         db.collection("users").document(user.uid)
             .set(data, com.google.firebase.firestore.SetOptions.merge())
             .addOnSuccessListener {
-                android.util.Log.i("WisalMessaging", "Profile saved for uid=${user.uid}")
-                onResult?.invoke(true, null)
+                val publicProfile = mapOf(
+                    "uid" to user.uid,
+                    "displayName" to (displayName.ifBlank { user.displayName ?: "" }),
+                    "photoUrl" to (user.photoUrl?.toString() ?: ""),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                db.collection("publicProfiles").document(user.uid)
+                    .set(publicProfile, com.google.firebase.firestore.SetOptions.merge())
+                    .addOnSuccessListener {
+                        android.util.Log.i("WisalMessaging", "Profile saved for uid=${user.uid}")
+                        onResult?.invoke(true, null)
+                    }
+                    .addOnFailureListener { error ->
+                        val message = error.localizedMessage ?: "تعذر حفظ الملف العام للحساب."
+                        android.util.Log.e("WisalMessaging", "Public profile save failed", error)
+                        onResult?.invoke(false, message)
+                    }
             }
             .addOnFailureListener { error ->
                 val message = error.localizedMessage ?: "تعذر حفظ بيانات الحساب في Firestore."
