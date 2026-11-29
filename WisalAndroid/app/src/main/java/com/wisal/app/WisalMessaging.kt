@@ -102,15 +102,16 @@ object WisalMessaging {
             }
     }
 
-    fun ensureChat(otherUid: String, onError: (String) -> Unit = {}) {
+    fun ensureChat(
+        otherUid: String,
+        onReady: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
         val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
-        val ref = db.collection("chats").document(chatId(otherUid))
-        ref.get().addOnSuccessListener { snapshot ->
-            if (!snapshot.exists()) {
-                ref.set(mapOf("members" to listOf(me, otherUid)))
-                    .addOnFailureListener { onError(it.localizedMessage ?: "تعذر بدء المحادثة.") }
-            }
-        }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر التحقق من المحادثة.") }
+        db.collection("chats").document(chatId(otherUid))
+            .set(mapOf("members" to listOf(me, otherUid)), com.google.firebase.firestore.SetOptions.merge())
+            .addOnSuccessListener { onReady() }
+            .addOnFailureListener { onError(it.localizedMessage ?: "تعذر بدء المحادثة.") }
     }
 
     fun chatId(otherUid: String): String {
