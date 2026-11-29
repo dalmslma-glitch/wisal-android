@@ -49,7 +49,8 @@ private val Muted = Color(0xFF8696A0)
 private val Panel = Color(0xFF202C33)
 private val ChatWallpapers = listOf(
     Color(0xFF10231F), Color(0xFF0B141A), Color(0xFF2A2034),
-    Color(0xFF252525), Color(0xFF34271D), Color(0xFF183044)
+    Color(0xFF252525), Color(0xFF34271D), Color(0xFF183044),
+    Color(0xFF0B141A), Color(0xFF142A24)
 )
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null)
@@ -380,7 +381,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (sendError.isNotBlank()) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
         }
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(40.dp), onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
             IconButton(modifier = Modifier.size(40.dp), onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
@@ -428,6 +429,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                         border = if (wallpaperIndex == index) androidx.compose.foundation.BorderStroke(2.dp, Gold) else null
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
+                                            if (index == 6) WisalPosterImage("MOSQUE_STORY", Modifier.fillMaxSize(), ContentScale.Crop)
+                                            if (index == 7) WisalPosterImage("SPLASH_ART", Modifier.fillMaxSize(), ContentScale.Crop)
                                             if (wallpaperIndex == index) Icon(Icons.Default.Check, null, tint = Color.White)
                                         }
                                     }
