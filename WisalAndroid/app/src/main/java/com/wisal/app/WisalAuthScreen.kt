@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,9 +25,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 
-private val FreeAuthOrange = Color(0xFFE7A84B)
-private val FreeAuthBackground = Color(0xFF090D18)
-private val FreeAuthPanel = Color(0xFF151D2D)
+private val FreeAuthOrange = Color(0xFF25D366)
+private val FreeAuthBackground = Color(0xFF0B141A)
+private val FreeAuthPanel = Color(0xFF202C33)
 
 @Composable
 fun WisalAuthScreen(onSignedIn: () -> Unit) {
@@ -52,6 +53,8 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
     MaterialTheme(colorScheme = darkColorScheme(primary = FreeAuthOrange, background = FreeAuthBackground, surface = FreeAuthPanel)) {
         CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             Box(Modifier.fillMaxSize().background(FreeAuthBackground)) {
+                WisalPosterImage("SPLASH_ART", Modifier.fillMaxSize(), ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(Color(0xD90B141A)))
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
