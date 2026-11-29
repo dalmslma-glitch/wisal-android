@@ -223,8 +223,13 @@ object WisalMessaging {
             mediaExecutor.execute {
                 try {
                     val context = FirebaseApp.getInstance().applicationContext
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw Exception("تعذر قراءة الملف المحدد.")
+                    val bytes = if (uri.scheme == "file") {
+                        val localPath = uri.path ?: throw Exception("مسار التسجيل الصوتي غير صالح.")
+                        java.io.File(localPath).readBytes()
+                    } else {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw Exception("تعذر قراءة الملف المحدد.")
+                    }
                     if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) {
                         throw Exception("حجم الملف يجب أن يكون بين 1 بايت و25 ميغابايت.")
                     }
@@ -332,6 +337,43 @@ object WisalMessaging {
             onComplete()
         }
     }
+
+
+    fun updateMyPhoto(
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        displayName: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        val user = auth.currentUser ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        uploadToB2(uri, mimeType, fileName) { mediaUrl, problem ->
+            if (mediaUrl.isNullOrBlank()) {
+                onResult(false, problem ?: "تعذر رفع الصورة.")
+                return@uploadToB2
+            }
+            val profile = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                .setPhotoUri(Uri.parse(mediaUrl)).build()
+            user.updateProfile(profile).addOnSuccessListener {
+                val name = displayName.trim().ifBlank { user.displayName.orEmpty() }
+                val data = mapOf(
+                    "uid" to user.uid,
+                    "displayName" to name,
+                    "photoUrl" to mediaUrl,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                db.collection("users").document(user.uid)
+                    .set(data, com.google.firebase.firestore.SetOptions.merge())
+                    .continueWithTask { db.collection("publicProfiles").document(user.uid)
+                        .set(data, com.google.firebase.firestore.SetOptions.merge()) }
+                    .addOnSuccessListener { onResult(true, mediaUrl) }
+                    .addOnFailureListener { onResult(false, it.localizedMessage ?: "تم رفع الصورة لكن تعذر حفظ الملف العام.") }
+            }.addOnFailureListener {
+                onResult(false, it.localizedMessage ?: "تعذر تحديث صورة الحساب.")
+            }
+        }
+    }
+
 
     fun createGroup(name: String, onResult: (WisalGroup?, String?) -> Unit) {
         val me = auth.currentUser?.uid ?: run { onResult(null, "سجّل الدخول أولاً."); return }
