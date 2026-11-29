@@ -24,6 +24,13 @@ data class WisalUser(
 )
 
 data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "")
+data class WisalChatPreview(
+    val otherUid: String,
+    val lastMessage: String,
+    val time: String,
+    val lastSenderId: String,
+    val updatedAtMillis: Long
+)
 
 data class WisalMessage(
     val id: String = "",
@@ -133,15 +140,18 @@ object WisalMessaging {
             "readBy" to listOf(me)
         )
         chat.set(mapOf(
-            "members" to listOf(me, otherUid),
-            "lastMessage" to clean,
-            "lastSenderId" to me,
-            "updatedAt" to FieldValue.serverTimestamp()
+            "members" to listOf(me, otherUid)
         ), com.google.firebase.firestore.SetOptions.merge())
             .addOnSuccessListener {
-                chat.collection("messages").add(message).addOnFailureListener {
-                    onError(it.localizedMessage ?: "تعذر إرسال الرسالة.")
-                }
+                chat.collection("messages").add(message)
+                    .addOnSuccessListener {
+                        chat.update(mapOf(
+                            "lastMessage" to clean,
+                            "lastSenderId" to me,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )).addOnFailureListener { onError(it.localizedMessage ?: "تم إرسال الرسالة لكن تعذر تحديث معاينة المحادثة.") }
+                    }
+                    .addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال الرسالة.") }
             }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.") }
     }
 
@@ -246,8 +256,7 @@ object WisalMessaging {
             else -> "📎 $fileName"
         }
         chat.set(
-            mapOf("members" to listOf(me, otherUid), "lastMessage" to preview,
-                "lastSenderId" to me, "updatedAt" to FieldValue.serverTimestamp()),
+            mapOf("members" to listOf(me, otherUid)),
             com.google.firebase.firestore.SetOptions.merge()
         ).addOnSuccessListener {
             uploadToB2(uri, mimeType, safeName) { mediaUrl, problem ->
@@ -261,7 +270,13 @@ object WisalMessaging {
                     "fileName" to fileName, "type" to kind,
                     "createdAt" to System.currentTimeMillis(),
                     "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
-                )).addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال المرفق.") }
+                )).addOnSuccessListener {
+                    chat.update(mapOf(
+                        "lastMessage" to preview,
+                        "lastSenderId" to me,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )).addOnFailureListener { onError(it.localizedMessage ?: "تم إرسال المرفق لكن تعذر تحديث معاينة المحادثة.") }
+                }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال المرفق.") }
                     .addOnCompleteListener { onComplete() }
             }
         }.addOnFailureListener {
@@ -413,16 +428,35 @@ object WisalMessaging {
             }
     }
 
-    fun observeMyChats(onChange: (List<String>) -> Unit, onError: (String) -> Unit): () -> Unit {
+    fun observeMyChatPreviews(onChange: (List<WisalChatPreview>) -> Unit, onError: (String) -> Unit): () -> Unit {
         val me = auth.currentUser?.uid ?: return {}
         val registration = db.collection("chats").whereArrayContains("members", me)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) { onError(error.localizedMessage ?: "تعذر تحميل المحادثات."); return@addSnapshotListener }
-                onChange(snapshot?.documents.orEmpty().flatMap { it.get("members") as? List<String> ?: emptyList() }
-                    .filter { it != me }.distinct())
+                val previews = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    val members = doc.get("members") as? List<*> ?: return@mapNotNull null
+                    val other = members.filterIsInstance<String>().firstOrNull { it != me } ?: return@mapNotNull null
+                    val timestamp = doc.getTimestamp("updatedAt")?.toDate()?.time
+                        ?: doc.getLong("updatedAt") ?: 0L
+                    val time = if (timestamp > 0L) {
+                        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                            .format(java.util.Date(timestamp))
+                    } else ""
+                    WisalChatPreview(
+                        otherUid = other,
+                        lastMessage = doc.getString("lastMessage").orEmpty(),
+                        time = time,
+                        lastSenderId = doc.getString("lastSenderId").orEmpty(),
+                        updatedAtMillis = timestamp
+                    )
+                }.sortedByDescending { it.updatedAtMillis }
+                onChange(previews)
             }
         return { registration.remove() }
     }
+
+    fun observeMyChats(onChange: (List<String>) -> Unit, onError: (String) -> Unit): () -> Unit =
+        observeMyChatPreviews({ previews -> onChange(previews.map { it.otherUid }) }, onError)
 
     private fun Boolean?.orFalse() = this ?: false
 }
