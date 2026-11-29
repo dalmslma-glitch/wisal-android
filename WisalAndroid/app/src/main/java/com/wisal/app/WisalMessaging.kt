@@ -428,6 +428,22 @@ object WisalMessaging {
             }
     }
 
+    fun setTyping(otherUid: String, isTyping: Boolean) {
+        val me = auth.currentUser?.uid ?: return
+        db.collection("chats").document(chatId(otherUid)).collection("typing").document(me)
+            .set(mapOf("isTyping" to isTyping, "updatedAt" to FieldValue.serverTimestamp()))
+    }
+
+    fun observeTyping(otherUid: String, onChange: (Boolean) -> Unit): () -> Unit {
+        val other = otherUid
+        val me = auth.currentUser?.uid ?: return {}
+        val registration = db.collection("chats").document(chatId(otherUid)).collection("typing").document(other)
+            .addSnapshotListener { snapshot, error ->
+                if (error == null) onChange(snapshot?.getBoolean("isTyping") == true)
+            }
+        return { registration.remove() }
+    }
+
     fun observeMyChatPreviews(onChange: (List<WisalChatPreview>) -> Unit, onError: (String) -> Unit): () -> Unit {
         val me = auth.currentUser?.uid ?: return {}
         val registration = db.collection("chats").whereArrayContains("members", me)
