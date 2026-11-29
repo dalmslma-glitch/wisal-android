@@ -720,19 +720,63 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
 
 @Composable
 fun ContactsPage(onOpen: (Person) -> Unit) {
+    var phone by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<WisalUser?>(null) }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("ابدأ محادثة جديدة", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("ابحث عن حساب وصال باستخدام رقم الهاتف مع مفتاح الدولة، مثال: +905...", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(
+            value = phone, onValueChange = { phone = it; error = ""; found = null },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("رقم الهاتف الدولي") },
+            placeholder = { Text("+90...") }
+        )
         Spacer(Modifier.height(10.dp))
-        Text("وصال لا يقترح أشخاصاً مجهولين. أضف جهة اتصال تعرفها باستخدام رابط دعوة أو رمز مشاركة عندما تتوفر هذه الميزة.", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(18.dp))
-        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Icon(Icons.Default.People, contentDescription = null, tint = Gold, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.height(8.dp))
-                Text("البحث عن الحسابات قيد التجهيز", color = Color.White, fontWeight = FontWeight.Bold)
-                Text("البحث الآمن عن مستخدمين يحتاج إلى خدمة خادم. أوقفناه مؤقتاً حتى يبقى التطبيق متوافقاً مع خطة Firebase المجانية ولا نكشف بيانات المستخدمين.", color = Muted, fontSize = 12.sp)
+        Button(
+            onClick = {
+                searching = true
+                error = ""
+                found = null
+                WisalMessaging.findUserByPhone(phone) { user, problem ->
+                    searching = false
+                    found = user
+                    error = problem.orEmpty()
+                }
+            },
+            enabled = phone.isNotBlank() && !searching,
+            colors = ButtonDefaults.buttonColors(containerColor = Gold)
+        ) {
+            if (searching) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+            else Icon(Icons.Default.Search, contentDescription = null, tint = Color.Black)
+            Spacer(Modifier.width(8.dp))
+            Text(if (searching) "جارٍ البحث..." else "بحث عن حساب", color = Color.Black)
+        }
+        if (error.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(error, color = Color(0xFFFFB4AB), fontSize = 12.sp)
+        }
+        found?.let { user ->
+            Spacer(Modifier.height(18.dp))
+            Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable {
+                onOpen(Person(user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }, "ابدأ المحادثة", "", "وص", uid = user.uid))
+            }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AvatarFor(user.displayName.ifBlank { "وصال" }, 48)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(user.displayName.ifBlank { "مستخدم وصال" }, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(user.phone, color = Muted, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Default.Chat, contentDescription = "فتح المحادثة", tint = Gold)
+                }
             }
         }
+        Spacer(Modifier.height(20.dp))
+        Text("ملاحظة: يظهر الحساب إذا كان قد سجّل رقمه في وصال. لا نعرض قائمة أرقام الأشخاص أو نرفع جهات اتصال هاتفك.", color = Muted, fontSize = 12.sp)
     }
 }
 
