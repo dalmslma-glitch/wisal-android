@@ -411,6 +411,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 if (addedIncoming) WisalMessaging.playMessageTone()
                 knownMessageIds = currentIds
             }
+            WisalMessaging.markRead(person.uid!!)
+            }
         }
     }
 
@@ -820,6 +822,9 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     DisposableEffect(group.id) {
         val stop = WisalMessaging.observeGroupMessages(group.id, { messages = it }, { error = it })
         onDispose { stop() }
+    }
+    LaunchedEffect(messages, group.id) {
+        WisalMessaging.markGroupRead(group.id)
     }
     var emojiVisible by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Color(0xFF0B141A)).imePadding()) {
