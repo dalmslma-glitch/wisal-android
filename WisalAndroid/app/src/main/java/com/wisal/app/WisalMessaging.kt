@@ -82,6 +82,17 @@ object WisalMessaging {
             }
     }
 
+    fun ensureChat(otherUid: String, onError: (String) -> Unit = {}) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
+        val ref = db.collection("chats").document(chatId(otherUid))
+        ref.get().addOnSuccessListener { snapshot ->
+            if (!snapshot.exists()) {
+                ref.set(mapOf("members" to listOf(me, otherUid)))
+                    .addOnFailureListener { onError(it.localizedMessage ?: "تعذر بدء المحادثة.") }
+            }
+        }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر التحقق من المحادثة.") }
+    }
+
     fun chatId(otherUid: String): String {
         val ids = listOf(auth.currentUser?.uid ?: "unknown", otherUid).sorted()
         return MessageDigest.getInstance("SHA-256")
