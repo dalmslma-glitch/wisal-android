@@ -189,6 +189,7 @@ object WisalMessaging {
             .addOnSuccessListener {
                 chat.collection("messages").add(message)
                     .addOnSuccessListener {
+                        onSent()
                         chat.update(mapOf(
                             "lastMessage" to clean,
                             "lastSenderId" to me,
