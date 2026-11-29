@@ -777,8 +777,12 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                                 Text(msg.text, Modifier.padding(3.dp), color = Color.White)
                             }
                             if (mine) {
-                                val readCount = msg.readBy.size.coerceAtLeast(1)
-                                Text("✓✓  $readCount", color = Color(0xFFB8C6D8), fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
+                                val readCount = msg.readBy.count { it != msg.senderId }
+                                if (readCount > 0) {
+                                    Text("✓✓  قرأها $readCount", color = Color(0xFF61C8FF), fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
+                                } else {
+                                    Text("✓", color = Color(0xFFB8C6D8), fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
+                                }
                             }
                         }
                     }
