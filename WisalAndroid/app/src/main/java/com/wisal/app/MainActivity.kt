@@ -327,7 +327,6 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                         contentDescription = "صورة مرسلة",
                                         modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)),
                                         contentScale = ContentScale.Fit,
-                                        crossfade = true
                                     )
                                 } else if (item.mediaUrl.isNotBlank()) {
                                     TextButton(onClick = {
