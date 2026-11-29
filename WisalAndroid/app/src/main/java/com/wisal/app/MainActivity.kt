@@ -718,6 +718,21 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var showInvite by remember { mutableStateOf(false) }
     var inviteUid by remember { mutableStateOf("") }
     var inviteMessage by remember { mutableStateOf("") }
+    var showAttachmentOptions by remember { mutableStateOf(false) }
+    var uploadingAttachment by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            uploadingAttachment = true
+            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+            val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null } ?: "مرفق"
+            WisalMessaging.sendGroupAttachment(group.id, uri, mime, fileName,
+                onError = { error = it },
+                onComplete = { uploadingAttachment = false }
+            )
+        }
+    }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     DisposableEffect(group.id) {
         val stop = WisalMessaging.observeGroupMessages(group.id, { messages = it }, { error = it })
@@ -743,7 +758,29 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.Start else Alignment.End) {
                     Text(if (mine) "أنت" else "عضو", color = Gold, fontSize = 10.sp)
                     Surface(color = if (mine) Color(0xFF234B43) else Panel, shape = RoundedCornerShape(14.dp)) {
-                        Text(msg.text, Modifier.padding(12.dp), color = Color.White)
+                        Column(Modifier.padding(10.dp)) {
+                            if (msg.type == "image" && msg.mediaUrl.isNotBlank()) {
+                                AsyncImage(
+                                    model = msg.mediaUrl, contentDescription = "صورة في المجموعة",
+                                    modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 300.dp).clip(RoundedCornerShape(10.dp)),
+                                    contentScale = ContentScale.Fit
+                                )
+                            } else if (msg.mediaUrl.isNotBlank()) {
+                                TextButton(onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setData(android.net.Uri.parse(msg.mediaUrl))) }
+                                        .onFailure { error = "لا يوجد تطبيق مناسب لفتح هذا المرفق." }
+                                }) {
+                                    Icon(Icons.Default.AttachFile, null, tint = Gold)
+                                    Text(msg.fileName.ifBlank { msg.text }, color = Color.White)
+                                }
+                            } else {
+                                Text(msg.text, Modifier.padding(3.dp), color = Color.White)
+                            }
+                            if (mine) {
+                                val readCount = msg.readBy.size.coerceAtLeast(1)
+                                Text("✓✓  $readCount", color = Color(0xFFB8C6D8), fontSize = 10.sp, modifier = Modifier.align(Alignment.End))
+                            }
+                        }
                     }
                 }
                 Spacer(Modifier.height(7.dp))
@@ -755,6 +792,10 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             IconButton(modifier = Modifier.size(36.dp), onClick = { emojiVisible = !emojiVisible }) {
                 Icon(Icons.Default.EmojiEmotions, contentDescription = "إيموجي", tint = Gold)
             }
+            IconButton(modifier = Modifier.size(36.dp), enabled = !uploadingAttachment, onClick = { showAttachmentOptions = true }) {
+                if (uploadingAttachment) CircularProgressIndicator(Modifier.size(18.dp), color = Gold, strokeWidth = 2.dp)
+                else Icon(Icons.Default.AttachFile, contentDescription = "إرفاق", tint = Gold)
+            }
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), placeholder = { Text("اكتب رسالة للمجموعة...") }, singleLine = true)
             IconButton(modifier = Modifier.size(38.dp), onClick = {
                 if (draft.isNotBlank()) {
@@ -765,6 +806,24 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 }
             }) { Icon(Icons.Default.Send, null, tint = Gold) }
         }
+    }
+    if (showAttachmentOptions) {
+        AlertDialog(
+            onDismissRequest = { showAttachmentOptions = false },
+            title = { Text("إرفاق محتوى للمجموعة", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("صورة" to "image/*", "فيديو" to "video/*", "صوت" to "audio/*", "ملف أو مستند" to "*/*").forEach { (label, mime) ->
+                        TextButton(onClick = {
+                            showAttachmentOptions = false
+                            attachmentPicker.launch(mime)
+                        }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Gold) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAttachmentOptions = false }) { Text("إغلاق", color = Gold) } },
+            containerColor = Panel
+        )
     }
     if (showInvite) {
         AlertDialog(
