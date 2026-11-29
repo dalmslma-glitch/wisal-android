@@ -320,13 +320,15 @@ fun AvatarFor(name: String, size: Int = 48, photoUrl: String = "") {
         "سارة" -> "AVATAR_LINA"
         "خالد" -> "AVATAR_SAIF"
         "مجموعة الأصدقاء" -> "GROUP_ICON"
-        else -> "AVATAR_PROFILE"
+        else -> ""
     }
-    Box(Modifier.size(size.dp).background(Gold, CircleShape).padding(2.dp)) {
-        if (photoUrl.isNotBlank()) {
-            AsyncImage(model = photoUrl, contentDescription = "صورة $name", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-        } else {
-            WisalPosterImage(asset, Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
+    Box(Modifier.size(size.dp).background(Gold, CircleShape).padding(2.dp), contentAlignment = Alignment.Center) {
+        when {
+            photoUrl.isNotBlank() -> AsyncImage(model = photoUrl, contentDescription = "صورة $name", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+            asset.isNotBlank() -> WisalPosterImage(asset, Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
+            else -> Box(Modifier.fillMaxSize().background(Color(0xFF263D46), CircleShape), contentAlignment = Alignment.Center) {
+                Text(name.trim().take(1).ifBlank { "و" }, color = Color.White, fontSize = (size * 0.42f).sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
