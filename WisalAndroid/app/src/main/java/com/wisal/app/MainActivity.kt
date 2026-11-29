@@ -534,7 +534,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     val mine = item.senderId == myUid
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
                         Surface(
-                            color = if (mine) Color(0xFF005C4B) else Color(0xFF202C33),
+                            color = if (mine) Color(0xFFD9FDD3) else Color.White,
                             shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp)) {
@@ -554,10 +554,10 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                         }.onFailure { sendError = "لا يوجد تطبيق مناسب لفتح هذا المرفق." }
                                     }) {
                                         Icon(Icons.Default.AttachFile, null, tint = Gold)
-                                        Text(item.fileName.ifBlank { item.text }, color = Color.White)
+                                        Text(item.fileName.ifBlank { item.text }, color = Ink)
                                     }
                                 } else {
-                                    Text(item.text, color = Color.White, fontSize = 14.sp)
+                                    Text(item.text, color = Ink, fontSize = 14.sp)
                                 }
                                 if (mine) {
                                     val delivered = item.deliveredTo.contains(person.uid)
@@ -911,7 +911,7 @@ fun GroupsPage(onOpen: (WisalGroup) -> Unit) {
                         }
                         Text("${group.members.size} عضو", color = Muted, fontSize = 11.sp)
                     }
-                    HorizontalDivider(color = Color(0xFF292929))
+                    HorizontalDivider(color = Color(0xFFE6E9EB))
                 }
             }
         }
@@ -919,7 +919,7 @@ fun GroupsPage(onOpen: (WisalGroup) -> Unit) {
     if (showCreate) {
         AlertDialog(
             onDismissRequest = { if (!creating) showCreate = false },
-            title = { Text("إنشاء مجموعة", color = Color.White) },
+            title = { Text("إنشاء مجموعة", color = Ink) },
             text = { OutlinedTextField(value = groupName, onValueChange = { groupName = it.take(60) }, label = { Text("اسم المجموعة") }, singleLine = true) },
             confirmButton = {
                 TextButton(enabled = !creating, onClick = {
@@ -968,7 +968,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         WisalMessaging.markGroupRead(group.id)
     }
     var emojiVisible by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Color(0xFF0B141A)).imePadding()) {
+    Column(Modifier.fillMaxSize().background(ChatWallpapers[0]).imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(38.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             Avatar("مج", 34)
@@ -986,7 +986,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 val mine = msg.senderId == uid
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.Start else Alignment.End) {
                     Text(if (mine) "أنت" else "عضو", color = Gold, fontSize = 10.sp)
-                    Surface(color = if (mine) Color(0xFF234B43) else Panel, shape = RoundedCornerShape(14.dp)) {
+                    Surface(color = if (mine) Color(0xFFD9FDD3) else Color.White, shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.padding(10.dp)) {
                             if (msg.type == "audio" && msg.mediaUrl.isNotBlank()) {
                                 WisalAudioMessage(msg.mediaUrl, mine)
@@ -1002,10 +1002,10 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                                         .onFailure { error = "لا يوجد تطبيق مناسب لفتح هذا المرفق." }
                                 }) {
                                     Icon(Icons.Default.AttachFile, null, tint = Gold)
-                                    Text(msg.fileName.ifBlank { msg.text }, color = Color.White)
+                                    Text(msg.fileName.ifBlank { msg.text }, color = Ink)
                                 }
                             } else {
-                                Text(msg.text, Modifier.padding(3.dp), color = Color.White)
+                                Text(msg.text, Modifier.padding(3.dp), color = Ink)
                             }
                             if (mine) {
                                 val readCount = msg.readBy.count { it != msg.senderId }
@@ -1092,7 +1092,7 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
     var error by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<WisalPublicProfile>()) }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("ابدأ محادثة جديدة", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("ابدأ محادثة جديدة", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text("ابحث عن مستخدمي وصال بالاسم الظاهر في ملفهم الشخصي. لا نكشف أرقام الهواتف للآخرين.", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
