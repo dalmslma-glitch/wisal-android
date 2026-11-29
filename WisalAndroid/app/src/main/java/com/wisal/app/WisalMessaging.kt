@@ -28,7 +28,7 @@ data class WisalPublicProfile(
     val photoUrl: String = ""
 )
 
-data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "")
+data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "", val updatedAt: Long = 0L)
 data class WisalChatPreview(
     val otherUid: String,
     val lastMessage: String,
@@ -324,7 +324,7 @@ object WisalMessaging {
         val group = WisalGroup(
             id = ref.id, name = cleanName, createdBy = me,
             members = listOf(me), createdAt = System.currentTimeMillis(),
-            lastMessage = "تم إنشاء المجموعة"
+            lastMessage = "تم إنشاء المجموعة", updatedAt = System.currentTimeMillis()
         )
         ref.set(group).addOnSuccessListener { onResult(group, null) }
             .addOnFailureListener { onResult(null, it.localizedMessage ?: "تعذر إنشاء المجموعة. تحقق من نشر قواعد Firestore الجديدة.") }
@@ -337,7 +337,7 @@ object WisalMessaging {
                 if (error != null) { onError(error.localizedMessage ?: "تعذر تحميل المجموعات."); return@addSnapshotListener }
                 val groups = snapshot?.documents?.mapNotNull { doc ->
                     doc.toObject(WisalGroup::class.java)?.copy(id = doc.id)
-                }.orEmpty().sortedByDescending { it.createdAt }
+                }.orEmpty().sortedByDescending { it.updatedAt.takeIf { value -> value > 0L } ?: it.createdAt }
                 onChange(groups)
             }
         return { registration.remove() }
