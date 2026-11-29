@@ -207,11 +207,11 @@ fun Chats(onOpen: (Person) -> Unit) {
                 var remaining = previews.size
                 previews.forEachIndexed { index, preview ->
                     com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                        .collection("users").document(preview.otherUid).get()
+                        .collection("publicProfiles").document(preview.otherUid).get()
                         .addOnSuccessListener { snapshot ->
-                            val user = snapshot.toObject(WisalUser::class.java)
+                            val user = snapshot.toObject(WisalPublicProfile::class.java)
                             if (user != null) {
-                                val name = user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }
+                                val name = user.displayName.ifBlank { "مستخدم وصال" }
                                 resolved[index] = Person(
                                     name,
                                     preview.lastMessage.ifBlank { "ابدأ المحادثة الآن" },
