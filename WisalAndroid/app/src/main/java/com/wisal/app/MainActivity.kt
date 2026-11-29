@@ -178,11 +178,11 @@ fun WisalApp(onSignOut: () -> Unit) {
 @Composable
 fun Header(title: String, onSearchClick: () -> Unit, onMenuClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Navy).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().background(Navy).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Text("WISAL", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
         IconButton(onClick = onSearchClick) { Icon(Icons.Default.Search, null, tint = Color.White) }
@@ -385,9 +385,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (wallpaperIndex >= 6) Box(Modifier.fillMaxSize().background(Color(0x990B141A)))
         WisalChatDoodleWallpaper(Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().background(Color.Transparent).imePadding()) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
-            AvatarFor(person.name, 36, person.photoUrl)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(modifier = Modifier.size(36.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
+            AvatarFor(person.name, 34, person.photoUrl)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(person.name, color = Gold, fontWeight = FontWeight.Bold)
@@ -452,9 +452,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (sendError.isNotBlank()) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
         }
-        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(modifier = Modifier.size(40.dp), onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
-            IconButton(modifier = Modifier.size(40.dp), onClick = {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(modifier = Modifier.size(36.dp), onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
+            IconButton(modifier = Modifier.size(36.dp), onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
                 else showAttachmentOptions = true
             }, enabled = !uploadingImage) {
@@ -463,7 +463,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             }
             OutlinedTextField(
                 value = message, onValueChange = { message = it; sendError = "" },
-                modifier = Modifier.weight(1f), placeholder = { Text("اكتب رسالة...", color = Muted) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp), placeholder = { Text("اكتب رسالة...", color = Muted, fontSize = 13.sp) },
                 shape = RoundedCornerShape(24.dp), singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White, unfocusedTextColor = Color.White,
@@ -471,7 +471,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     focusedContainerColor = Panel, unfocusedContainerColor = Panel, cursorColor = Gold
                 )
             )
-            IconButton(modifier = Modifier.size(40.dp), onClick = {
+            IconButton(modifier = Modifier.size(36.dp), onClick = {
                 if (message.isNotBlank()) {
                     val outgoing = message.trim()
                     if (person.uid != null) {
