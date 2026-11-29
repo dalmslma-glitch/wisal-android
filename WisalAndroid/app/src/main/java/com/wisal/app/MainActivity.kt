@@ -893,66 +893,71 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
 
 @Composable
 fun ContactsPage(onOpen: (Person) -> Unit) {
-    var phone by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf<WisalUser?>(null) }
+    var results by remember { mutableStateOf(emptyList<WisalPublicProfile>()) }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Text("ابدأ محادثة جديدة", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        Text("ابحث عن حساب وصال باستخدام رقم الهاتف مع مفتاح الدولة، مثال: +905...", color = Muted, fontSize = 13.sp)
+        Text("ابحث عن مستخدمي وصال بالاسم الظاهر في ملفهم الشخصي. لا نكشف أرقام الهواتف للآخرين.", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(
-            value = phone, onValueChange = { phone = it; error = ""; found = null },
+            value = query, onValueChange = { query = it; error = ""; results = emptyList() },
             modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("رقم الهاتف الدولي") },
-            placeholder = { Text("+90...") }
+            label = { Text("اسم المستخدم") },
+            placeholder = { Text("اكتب الاسم...") }
         )
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
                 searching = true
                 error = ""
-                found = null
-                WisalMessaging.findUserByPhone(phone) { user, problem ->
+                results = emptyList()
+                WisalMessaging.searchPublicProfiles(query) { profiles, problem ->
                     searching = false
-                    found = user
+                    results = profiles
                     error = problem.orEmpty()
                 }
             },
-            enabled = phone.isNotBlank() && !searching,
+            enabled = query.trim().length >= 2 && !searching,
             colors = ButtonDefaults.buttonColors(containerColor = Gold)
         ) {
             if (searching) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
             else Icon(Icons.Default.Search, contentDescription = null, tint = Color.Black)
             Spacer(Modifier.width(8.dp))
-            Text(if (searching) "جارٍ البحث..." else "بحث عن حساب", color = Color.Black)
+            Text(if (searching) "جارٍ البحث..." else "بحث عن مستخدم", color = Color.Black)
         }
         if (error.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Text(error, color = Color(0xFFFFB4AB), fontSize = 12.sp)
+            Text(error, color = if (results.isEmpty()) Muted else Color(0xFFFFB4AB), fontSize = 12.sp)
         }
-        found?.let { user ->
-            Spacer(Modifier.height(18.dp))
-            Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable {
-                onOpen(Person(user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }, "ابدأ المحادثة", "", "وص", uid = user.uid, photoUrl = user.photoUrl))
-            }) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AvatarFor(user.displayName.ifBlank { "وصال" }, 48)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(user.displayName.ifBlank { "مستخدم وصال" }, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(user.phone, color = Muted, fontSize = 12.sp)
+        if (results.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(results, key = { it.uid }) { user ->
+                    Surface(
+                        color = Panel,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val display = user.displayName.ifBlank { "مستخدم وصال" }
+                            onOpen(Person(display, "ابدأ المحادثة الآن", "", display.take(2), uid = user.uid, photoUrl = user.photoUrl))
+                        }
+                    ) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AvatarFor(user.displayName.ifBlank { "وصال" }, 48, user.photoUrl)
+                            Spacer(Modifier.width(12.dp))
+                            Text(user.displayName.ifBlank { "مستخدم وصال" }, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.Chat, contentDescription = "فتح المحادثة", tint = Gold)
+                        }
                     }
-                    Icon(Icons.Default.Chat, contentDescription = "فتح المحادثة", tint = Gold)
                 }
             }
         }
         Spacer(Modifier.height(20.dp))
-        Text("ملاحظة: يظهر الحساب إذا كان قد سجّل رقمه في وصال. لا نعرض قائمة أرقام الأشخاص أو نرفع جهات اتصال هاتفك.", color = Muted, fontSize = 12.sp)
+        Text("تظهر هنا الحسابات التي أنشأت ملفاً عاماً في وصال. اطلب من صديقك اختيار اسم ظاهر في صفحة حسابي.", color = Muted, fontSize = 12.sp)
     }
 }
-
 @Composable
 fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     val account = FirebaseAuth.getInstance().currentUser
@@ -985,19 +990,55 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
 
 @Composable
 fun ProfilePage() {
-    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(24.dp)); Avatar("وص", 112)
+    val user = FirebaseAuth.getInstance().currentUser
+    var displayName by remember(user?.uid) { mutableStateOf(user?.displayName.orEmpty()) }
+    var saving by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(16.dp))
+        Avatar(displayName.take(2).ifBlank { "وص" }, 96)
         Spacer(Modifier.height(14.dp))
         Text("ملفي الشخصي", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Text("مرحباً بك في مجتمع وصال", color = Muted)
-        Spacer(Modifier.height(5.dp))
+        Text(user?.phoneNumber ?: user?.email ?: "حساب وصال", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        OutlinedTextField(
+            value = displayName,
+            onValueChange = { displayName = it.take(40); feedback = "" },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("اسمك الظاهر للآخرين") },
+            placeholder = { Text("اكتب اسمك") }
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = {
+                val clean = displayName.trim()
+                if (clean.length < 2) {
+                    feedback = "اكتب اسماً من حرفين على الأقل."
+                } else {
+                    saving = true
+                    WisalMessaging.saveMyProfile(clean) { ok, problem ->
+                        saving = false
+                        feedback = if (ok) "تم حفظ اسمك، ويمكن للآخرين العثور عليك بهذا الاسم." else (problem ?: "تعذر حفظ الملف الشخصي.")
+                    }
+                }
+            },
+            enabled = !saving && displayName.trim().length >= 2,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Gold)
+        ) {
+            if (saving) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+            else Text("حفظ الملف الشخصي", color = Color.Black)
+        }
+        if (feedback.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(feedback, color = if (feedback.startsWith("تم")) Gold else Color(0xFFFFB4AB), fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(24.dp))
         Text("ASTOH", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Text("الشركة المطوّرة", color = Muted, fontSize = 11.sp)
-        Spacer(Modifier.height(17.dp))
-        listOf("تعديل الاسم والصورة", "الخصوصية والأمان", "الإشعارات", "حول وصال").forEach {
-            Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = Panel, shape = RoundedCornerShape(14.dp)) {
-                Text(it, Modifier.padding(16.dp), color = Color.White)
-            }
-        }
     }
 }
