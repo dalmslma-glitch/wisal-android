@@ -7,6 +7,7 @@ import android.widget.Toast
 import android.os.Build
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
@@ -46,6 +47,10 @@ private val Cream = Color(0xFF121212)
 private val Ink = Color(0xFFF2F2F2)
 private val Muted = Color(0xFF929292)
 private val Panel = Color(0xFF242424)
+private val ChatWallpapers = listOf(
+    Color(0xFF10231F), Color(0xFF17243A), Color(0xFF2A2034),
+    Color(0xFF252525), Color(0xFF34271D), Color(0xFF183044)
+)
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null)
 private val people = listOf(
@@ -95,6 +100,13 @@ fun WisalApp(onSignOut: () -> Unit) {
     var showSplash by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(1600); showSplash = false }
+    BackHandler(enabled = selected != null || selectedGroup != null || showSettings) {
+        when {
+            showSettings -> showSettings = false
+            selected != null -> selected = null
+            selectedGroup != null -> selectedGroup = null
+        }
+    }
     MaterialTheme(colorScheme = darkColorScheme(primary = Navy2, secondary = Gold, background = Cream, surface = Panel)) {
         CompositionLocalProvider(LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             if (showSplash) {
@@ -109,7 +121,7 @@ fun WisalApp(onSignOut: () -> Unit) {
                 Scaffold(
                     containerColor = Cream,
                     bottomBar = {
-                        NavigationBar(containerColor = Color(0xFF101010), contentColor = Gold) {
+                        NavigationBar(modifier = Modifier.navigationBarsPadding(), containerColor = Color(0xFF101010), contentColor = Gold) {
                             val tabs = listOf(
                                 "الدردشات" to Icons.Default.ChatBubble,
                                 "الحالات" to Icons.Default.Circle,
@@ -153,7 +165,7 @@ fun WisalApp(onSignOut: () -> Unit) {
 @Composable
 fun Header(title: String, onSearchClick: () -> Unit, onMenuClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Navy).padding(horizontal = 18.dp, vertical = 18.dp),
+        Modifier.fillMaxWidth().background(Navy).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -264,7 +276,11 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var sendError by remember { mutableStateOf("") }
     var uploadingImage by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
+    var showWallpaperPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var wallpaperIndex by remember(person.uid) {
+        mutableStateOf(context.getSharedPreferences("wisal_chat_wallpapers", 0).getInt(person.uid ?: "preview", 0).coerceIn(ChatWallpapers.indices))
+    }
     val emojiPickerVisible = remember { mutableStateOf(false) }
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -293,8 +309,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         } else onDispose { }
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF101827))) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex]).imePadding()) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             AvatarFor(person.name, 40)
             Spacer(Modifier.width(10.dp))
@@ -303,6 +319,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 Text(if (person.uid == null) "معاينة" else "محادثة وصال", color = Color(0xFF9EABC0), fontSize = 11.sp)
             }
             IconButton(onClick = { sendError = "المكالمات الصوتية ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Call, null, tint = Color.White) }
+            IconButton(onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold) }
             IconButton(onClick = { sendError = "مكالمات الفيديو ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Videocam, null, tint = Color.White) }
         }
         LazyColumn(
@@ -360,7 +377,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (sendError.isNotBlank()) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
         }
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
             IconButton(onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
@@ -388,6 +405,37 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     message = ""
                 }
             }) { Icon(Icons.Default.Send, null, tint = Gold) }
+        }
+        if (showWallpaperPicker) {
+            AlertDialog(
+                onDismissRequest = { showWallpaperPicker = false },
+                title = { Text("اختر خلفية المحادثة", color = Color.White) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ChatWallpapers.chunked(3).forEachIndexed { rowIndex, colors ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                colors.forEachIndexed { columnIndex, color ->
+                                    val index = rowIndex * 3 + columnIndex
+                                    Surface(
+                                        modifier = Modifier.weight(1f).height(58.dp).clickable {
+                                            wallpaperIndex = index
+                                            context.getSharedPreferences("wisal_chat_wallpapers", 0).edit().putInt(person.uid ?: "preview", index).apply()
+                                            showWallpaperPicker = false
+                                        }, color = color, shape = RoundedCornerShape(12.dp),
+                                        border = if (wallpaperIndex == index) androidx.compose.foundation.BorderStroke(2.dp, Gold) else null
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (wallpaperIndex == index) Icon(Icons.Default.Check, null, tint = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showWallpaperPicker = false }) { Text("إغلاق", color = Gold) } },
+                containerColor = Panel
+            )
         }
         if (showAttachmentOptions) {
             AlertDialog(
@@ -539,8 +587,8 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         val stop = WisalMessaging.observeGroupMessages(group.id, { messages = it }, { error = it })
         onDispose { stop() }
     }
-    Column(Modifier.fillMaxSize().background(Color(0xFF101827))) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().background(Color(0xFF17243A)).imePadding()) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             Avatar("مج", 40)
             Spacer(Modifier.width(10.dp))
@@ -565,7 +613,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             }
         }
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFB4AB), fontSize = 11.sp)
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("اكتب رسالة للمجموعة...") }, singleLine = true)
             IconButton(onClick = {
                 if (draft.isNotBlank()) {
