@@ -197,33 +197,40 @@ fun Chats(onOpen: (Person) -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     DisposableEffect(Unit) {
-        val stop = WisalMessaging.observeMyChats({ ids ->
-            if (ids.isEmpty()) {
+        val stop = WisalMessaging.observeMyChatPreviews({ previews ->
+            if (previews.isEmpty()) {
                 conversations = emptyList()
                 loading = false
             } else {
                 loading = true
-                val resolved = mutableListOf<Person>()
-                var remaining = ids.size
-                ids.forEach { otherUid ->
+                val resolved = arrayOfNulls<Person>(previews.size)
+                var remaining = previews.size
+                previews.forEachIndexed { index, preview ->
                     com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                        .collection("users").document(otherUid).get()
+                        .collection("users").document(preview.otherUid).get()
                         .addOnSuccessListener { snapshot ->
                             val user = snapshot.toObject(WisalUser::class.java)
                             if (user != null) {
                                 val name = user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }
-                                resolved.add(Person(name, "افتح المحادثة لعرض الرسائل", "", name.take(2), uid = otherUid, photoUrl = user.photoUrl))
+                                resolved[index] = Person(
+                                    name,
+                                    preview.lastMessage.ifBlank { "ابدأ المحادثة الآن" },
+                                    preview.time,
+                                    name.take(2),
+                                    uid = preview.otherUid,
+                                    photoUrl = user.photoUrl
+                                )
                             }
                             remaining -= 1
                             if (remaining == 0) {
-                                conversations = resolved.sortedBy { it.name.lowercase() }
+                                conversations = resolved.filterNotNull()
                                 loading = false
                             }
                         }
                         .addOnFailureListener {
                             remaining -= 1
                             if (remaining == 0) {
-                                conversations = resolved.sortedBy { it.name.lowercase() }
+                                conversations = resolved.filterNotNull()
                                 loading = false
                                 error = it.localizedMessage ?: "تعذر تحميل بعض الحسابات."
                             }
