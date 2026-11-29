@@ -58,7 +58,7 @@ private val ChatWallpapers = listOf(
     Color(0xFF0B141A), Color(0xFF142A24)
 )
 
-data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null)
+data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "")
 private val people = listOf(
     Person("أحمد محمد", "السلام عليكم، كيف حالك؟", "٩:٤٢ م", "أم", 2),
     Person("سارة", "أرسلت صورة", "٨:١٥ م", "س"),
@@ -212,7 +212,7 @@ fun Chats(onOpen: (Person) -> Unit) {
                             val user = snapshot.toObject(WisalUser::class.java)
                             if (user != null) {
                                 val name = user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }
-                                resolved.add(Person(name, "افتح المحادثة لعرض الرسائل", "", name.take(2), uid = otherUid))
+                                resolved.add(Person(name, "افتح المحادثة لعرض الرسائل", "", name.take(2), uid = otherUid, photoUrl = user.photoUrl))
                             }
                             remaining -= 1
                             if (remaining == 0) {
@@ -295,7 +295,7 @@ fun ChatRow(person: Person, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AvatarFor(person.name, 52)
+        AvatarFor(person.name, 44, person.photoUrl)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(person.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -314,7 +314,7 @@ fun ChatRow(person: Person, onClick: () -> Unit) {
 }
 
 @Composable
-fun AvatarFor(name: String, size: Int = 48) {
+fun AvatarFor(name: String, size: Int = 48, photoUrl: String = "") {
     val asset = when (name) {
         "أحمد محمد" -> "AVATAR_AHMED"
         "سارة" -> "AVATAR_LINA"
@@ -323,7 +323,11 @@ fun AvatarFor(name: String, size: Int = 48) {
         else -> "AVATAR_PROFILE"
     }
     Box(Modifier.size(size.dp).background(Gold, CircleShape).padding(2.dp)) {
-        WisalPosterImage(asset, Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
+        if (photoUrl.isNotBlank()) {
+            AsyncImage(model = photoUrl, contentDescription = "صورة $name", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        } else {
+            WisalPosterImage(asset, Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
+        }
     }
 }
 
@@ -383,7 +387,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().background(Color.Transparent).imePadding()) {
         Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
-            AvatarFor(person.name, 40)
+            AvatarFor(person.name, 36, person.photoUrl)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(person.name, color = Gold, fontWeight = FontWeight.Bold)
@@ -531,20 +535,28 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             )
         }
         if (emojiPickerVisible.value) {
-            Row(Modifier.fillMaxWidth().background(Panel).padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("😀","😂","🥹","😭","❤️","👍","🙏","😍","😊","😎","🥰","😘","😅","🤣","😉","🤔","😴","😢","😡","👏","🎉","🔥","💯","🤝").chunked(8).forEach { group ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            group.forEach { emoji -> Text(emoji, modifier = Modifier.clickable { message += emoji }, fontSize = 23.sp) }
-                        }
-                    }
-                }
-            }
+            WisalEmojiPicker(onEmoji = { message += it })
         }
         }
     }
 }
 
+
+@Composable
+fun WisalEmojiPicker(onEmoji: (String) -> Unit) {
+    val emojis = listOf("😀","😂","🥹","😭","❤️","👍","🙏","😍","😊","😎","🥰","😘","😅","🤣","😉","🤔","😴","😢","😡","👏","🎉","🔥","💯","🤝","🌹","✨","🙌","💚","🥳","😇","🤗","💪")
+    Surface(color = Color(0xFF202C33), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 7.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            emojis.chunked(8).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    row.forEach { emoji ->
+                        Text(emoji, modifier = Modifier.clickable { onEmoji(emoji) }.padding(horizontal = 3.dp, vertical = 2.dp), fontSize = 22.sp)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
@@ -709,10 +721,11 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         val stop = WisalMessaging.observeGroupMessages(group.id, { messages = it }, { error = it })
         onDispose { stop() }
     }
-    Column(Modifier.fillMaxSize().background(Color(0xFF17243A)).imePadding()) {
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
-            Avatar("مج", 40)
+    var emojiVisible by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(Color(0xFF0B141A)).imePadding()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(modifier = Modifier.size(38.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
+            Avatar("مج", 34)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(group.name, color = Gold, fontWeight = FontWeight.Bold)
@@ -722,7 +735,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 IconButton(onClick = { showInvite = true }) { Icon(Icons.Default.PersonAdd, null, tint = Gold) }
             }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
             items(messages, key = { it.id }) { msg ->
                 val mine = msg.senderId == uid
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.Start else Alignment.End) {
@@ -735,13 +748,18 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             }
         }
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFB4AB), fontSize = 11.sp)
-        Row(Modifier.fillMaxWidth().background(Color(0xFF111B2B)).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("اكتب رسالة للمجموعة...") }, singleLine = true)
-            IconButton(onClick = {
+        if (emojiVisible) WisalEmojiPicker(onEmoji = { draft += it })
+        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).navigationBarsPadding().padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(modifier = Modifier.size(36.dp), onClick = { emojiVisible = !emojiVisible }) {
+                Icon(Icons.Default.EmojiEmotions, contentDescription = "إيموجي", tint = Gold)
+            }
+            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), placeholder = { Text("اكتب رسالة للمجموعة...") }, singleLine = true)
+            IconButton(modifier = Modifier.size(38.dp), onClick = {
                 if (draft.isNotBlank()) {
                     val outgoing = draft
                     WisalMessaging.sendGroupText(group.id, outgoing) { error = it }
                     draft = ""
+                    emojiVisible = false
                 }
             }) { Icon(Icons.Default.Send, null, tint = Gold) }
         }
@@ -815,7 +833,7 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
         found?.let { user ->
             Spacer(Modifier.height(18.dp))
             Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable {
-                onOpen(Person(user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }, "ابدأ المحادثة", "", "وص", uid = user.uid))
+                onOpen(Person(user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }, "ابدأ المحادثة", "", "وص", uid = user.uid, photoUrl = user.photoUrl))
             }) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     AvatarFor(user.displayName.ifBlank { "وصال" }, 48)
@@ -846,6 +864,7 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                 Text(account?.email ?: account?.phoneNumber ?: "حساب وصال", color = Color.White)
                 Text("معرّف الحساب: ${account?.uid?.take(12) ?: "غير متاح"}…", color = Muted, fontSize = 11.sp)
                 HorizontalDivider(color = Color(0xFF444444))
+                Text("الشركة المطوّرة: ASTOH", color = Gold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("الخصوصية: لا تشارك رمز الدخول أو كلمة المرور مع أي شخص.", color = Color.White, fontSize = 13.sp)
                 Text("اللغات الإضافية وتشفير طرف إلى طرف والمكالمات تحتاج إلى تطوير واختبار مستقل قبل إعلان جاهزيتها.", color = Muted, fontSize = 12.sp)
                 if (confirmSignOut) Text("هل تريد تسجيل الخروج من هذا الحساب؟", color = Color(0xFFFFB4AB))
@@ -869,7 +888,10 @@ fun ProfilePage() {
         Spacer(Modifier.height(14.dp))
         Text("ملفي الشخصي", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Text("مرحباً بك في مجتمع وصال", color = Muted)
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(5.dp))
+        Text("ASTOH", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("الشركة المطوّرة", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(17.dp))
         listOf("تعديل الاسم والصورة", "الخصوصية والأمان", "الإشعارات", "حول وصال").forEach {
             Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp), color = Panel, shape = RoundedCornerShape(14.dp)) {
                 Text(it, Modifier.padding(16.dp), color = Color.White)
