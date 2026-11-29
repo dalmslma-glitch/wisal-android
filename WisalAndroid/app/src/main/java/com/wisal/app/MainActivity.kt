@@ -379,18 +379,21 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
 
     DisposableEffect(person.uid) {
         val otherUid = person.uid
+        var stopMessages: (() -> Unit)? = null
+        var stopTyping: (() -> Unit)? = null
         if (otherUid != null) {
-            WisalMessaging.ensureChat(otherUid) { sendError = it }
-            val stopTyping = WisalMessaging.observeTyping(otherUid) { otherTyping = it }
-            val stop = WisalMessaging.observeMessages(
-                otherUid,
-                onChange = { cloudMessages = it },
-                onError = { sendError = it }
-            )
-            WisalMessaging.markRead(otherUid)
+            WisalMessaging.ensureChat(otherUid, onReady = {
+                stopTyping = WisalMessaging.observeTyping(otherUid) { otherTyping = it }
+                stopMessages = WisalMessaging.observeMessages(
+                    otherUid,
+                    onChange = { cloudMessages = it },
+                    onError = { sendError = it }
+                )
+                WisalMessaging.markRead(otherUid)
+            }, onError = { sendError = it })
             onDispose {
-                stop()
-                stopTyping()
+                stopMessages?.invoke()
+                stopTyping?.invoke()
                 WisalMessaging.setTyping(otherUid, false)
             }
         } else onDispose { }
