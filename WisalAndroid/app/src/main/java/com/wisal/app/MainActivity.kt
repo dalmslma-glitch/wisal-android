@@ -257,14 +257,13 @@ fun Chats(onOpen: (Person) -> Unit) {
                 cursorColor = Gold
             )
         )
-        StatusStrip()
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFB4AB), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         when {
             loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Gold)
             }
             conversations.isEmpty() -> Text(
-                "لا توجد محادثات بعد. افتح «جهات الاتصال» وابحث عن حساب وصال برقم الهاتف لبدء محادثة.",
+                "لا توجد محادثات بعد. افتح «جهات الاتصال» وابحث عن اسم مستخدم وصال لبدء محادثة.",
                 color = Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp)
             )
             else -> LazyColumn {
