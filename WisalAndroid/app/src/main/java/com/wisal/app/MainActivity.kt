@@ -193,6 +193,49 @@ fun Header(title: String, onSearchClick: () -> Unit, onMenuClick: () -> Unit) {
 @Composable
 fun Chats(onOpen: (Person) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var conversations by remember { mutableStateOf(emptyList<Person>()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        val stop = WisalMessaging.observeMyChats({ ids ->
+            if (ids.isEmpty()) {
+                conversations = emptyList()
+                loading = false
+            } else {
+                loading = true
+                val resolved = mutableListOf<Person>()
+                var remaining = ids.size
+                ids.forEach { otherUid ->
+                    com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                        .collection("users").document(otherUid).get()
+                        .addOnSuccessListener { snapshot ->
+                            val user = snapshot.toObject(WisalUser::class.java)
+                            if (user != null) {
+                                val name = user.displayName.ifBlank { user.phone.ifBlank { "مستخدم وصال" } }
+                                resolved.add(Person(name, "افتح المحادثة لعرض الرسائل", "", name.take(2), uid = otherUid))
+                            }
+                            remaining -= 1
+                            if (remaining == 0) {
+                                conversations = resolved.sortedBy { it.name.lowercase() }
+                                loading = false
+                            }
+                        }
+                        .addOnFailureListener {
+                            remaining -= 1
+                            if (remaining == 0) {
+                                conversations = resolved.sortedBy { it.name.lowercase() }
+                                loading = false
+                                error = it.localizedMessage ?: "تعذر تحميل بعض الحسابات."
+                            }
+                        }
+                }
+            }
+        }, { problem ->
+            error = problem
+            loading = false
+        })
+        onDispose { stop() }
+    }
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query, onValueChange = { query = it },
@@ -208,10 +251,20 @@ fun Chats(onOpen: (Person) -> Unit) {
             )
         )
         StatusStrip()
-        LazyColumn {
-            items(people.filter { it.name.contains(query) || it.message.contains(query) }) { person ->
-                ChatRow(person, onClick = { onOpen(person) })
-                HorizontalDivider(color = Color(0xFF292929), thickness = 0.7.dp)
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFFB4AB), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        when {
+            loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Gold)
+            }
+            conversations.isEmpty() -> Text(
+                "لا توجد محادثات بعد. افتح «جهات الاتصال» وابحث عن حساب وصال برقم الهاتف لبدء محادثة.",
+                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp)
+            )
+            else -> LazyColumn {
+                items(conversations.filter { it.name.contains(query, ignoreCase = true) }, key = { it.uid.orEmpty() }) { person ->
+                    ChatRow(person, onClick = { onOpen(person) })
+                    HorizontalDivider(color = Color(0xFF292929), thickness = 0.7.dp)
+                }
             }
         }
     }
