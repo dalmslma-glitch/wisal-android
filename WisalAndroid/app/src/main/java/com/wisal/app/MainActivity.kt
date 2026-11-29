@@ -2,6 +2,7 @@ package com.wisal.app
 
 import android.os.Bundle
 import android.media.MediaRecorder
+import android.media.MediaPlayer
 import android.net.Uri
 import java.io.File
 import android.content.Intent
@@ -537,7 +538,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                             shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp)) {
-                                if (item.type == "image" && item.mediaUrl.isNotBlank()) {
+                                if (item.type == "audio" && item.mediaUrl.isNotBlank()) {
+                                    WisalAudioMessage(item.mediaUrl, mine)
+                                } else if (item.type == "image" && item.mediaUrl.isNotBlank()) {
                                     AsyncImage(
                                         model = item.mediaUrl,
                                         contentDescription = "صورة مرسلة",
@@ -770,6 +773,67 @@ fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
+    var player by remember(mediaUrl) { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(mediaUrl) { mutableStateOf(false) }
+    var loading by remember(mediaUrl) { mutableStateOf(false) }
+    DisposableEffect(mediaUrl) {
+        onDispose { runCatching { player?.release() }; player = null }
+    }
+    Row(
+        Modifier.widthIn(min = 190.dp, max = 260.dp)
+            .background(if (mine) Color(0xFFD9FDD3) else Color.White, RoundedCornerShape(14.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = {
+            val current = player
+            if (current != null && playing) {
+                runCatching { current.pause() }
+                playing = false
+            } else if (current != null && !loading) {
+                runCatching { current.start() }
+                playing = true
+            } else if (current == null && !loading) {
+                loading = true
+                val created = MediaPlayer()
+                player = created
+                created.setOnPreparedListener { loading = false; playing = true; it.start() }
+                created.setOnCompletionListener {
+                    playing = false
+                    loading = false
+                    runCatching { it.release() }
+                    player = null
+                }
+                created.setOnErrorListener { mp, _, _ ->
+                    playing = false
+                    loading = false
+                    runCatching { mp.release() }
+                    player = null
+                    true
+                }
+                runCatching {
+                    created.setDataSource(mediaUrl)
+                    created.prepareAsync()
+                }.onFailure {
+                    loading = false
+                    runCatching { created.release() }
+                    player = null
+                }
+            }
+        }) {
+            if (loading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Navy)
+            else Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "تشغيل الرسالة الصوتية", tint = Navy, modifier = Modifier.size(28.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text("رسالة صوتية", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (playing) "قيد التشغيل" else "اضغط للاستماع", color = Muted, fontSize = 10.sp)
+        }
+        Icon(Icons.Default.GraphicEq, contentDescription = null, tint = Navy)
+    }
+}
+
+@Composable
 fun Bubble(text: String, mine: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
         Surface(color = if (mine) Color(0xFFD9FDD3) else Color.White, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
@@ -924,7 +988,9 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                     Text(if (mine) "أنت" else "عضو", color = Gold, fontSize = 10.sp)
                     Surface(color = if (mine) Color(0xFF234B43) else Panel, shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.padding(10.dp)) {
-                            if (msg.type == "image" && msg.mediaUrl.isNotBlank()) {
+                            if (msg.type == "audio" && msg.mediaUrl.isNotBlank()) {
+                                WisalAudioMessage(msg.mediaUrl, mine)
+                            } else if (msg.type == "image" && msg.mediaUrl.isNotBlank()) {
                                 AsyncImage(
                                     model = msg.mediaUrl, contentDescription = "صورة في المجموعة",
                                     modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 300.dp).clip(RoundedCornerShape(10.dp)),
