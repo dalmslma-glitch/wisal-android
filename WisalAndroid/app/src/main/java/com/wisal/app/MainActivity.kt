@@ -363,6 +363,69 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var showWallpaperPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var voiceFile by remember { mutableStateOf<File?>(null) }
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    val startVoiceRecording: () -> Unit = {
+        if (person.uid == null) {
+            sendError = "افتح محادثة حقيقية لتسجيل رسالة صوتية."
+        } else {
+            try {
+                val file = File(context.cacheDir, "wisal-voice-${System.currentTimeMillis()}.m4a")
+                val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+                recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                recorder.setAudioSamplingRate(44100)
+                recorder.setAudioEncodingBitRate(96000)
+                recorder.setOutputFile(file.absolutePath)
+                recorder.prepare()
+                recorder.start()
+                voiceFile = file
+                voiceRecorder = recorder
+                isRecordingVoice = true
+                sendError = "جارٍ تسجيل الرسالة الصوتية… اضغط زر الإيقاف لإرسالها."
+            } catch (error: Exception) {
+                voiceRecorder?.release()
+                voiceRecorder = null
+                isRecordingVoice = false
+                sendError = error.localizedMessage ?: "تعذر بدء التسجيل. تحقق من إذن الميكروفون."
+            }
+        }
+    }
+    val stopVoiceRecording: () -> Unit = {
+        val recorder = voiceRecorder
+        val file = voiceFile
+        if (recorder != null) {
+            val stopped = runCatching { recorder.stop() }.isSuccess
+            runCatching { recorder.release() }
+            voiceRecorder = null
+            voiceFile = null
+            isRecordingVoice = false
+            if (stopped && file != null && file.exists() && file.length() > 0L && person.uid != null) {
+                uploadingImage = true
+                sendError = "جارٍ إرسال الرسالة الصوتية…"
+                WisalMessaging.sendAttachment(
+                    person.uid!!, Uri.fromFile(file), "audio/mp4",
+                    "voice-${System.currentTimeMillis()}.m4a",
+                    onError = { sendError = it },
+                    onComplete = { uploadingImage = false; file.delete(); if (sendError.startsWith("جارٍ")) sendError = "" }
+                )
+            } else {
+                file?.delete()
+                sendError = "لم يكتمل التسجيل. حاول مرة أخرى."
+            }
+        }
+    }
+    val voicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceRecording() else sendError = "يحتاج وصال إلى إذن الميكروفون لتسجيل الرسائل الصوتية."
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRecorder?.let { recorder -> runCatching { recorder.stop() }; runCatching { recorder.release() } }
+            voiceFile?.delete()
+        }
+    }
     var wallpaperIndex by remember(person.uid) {
         mutableStateOf(context.getSharedPreferences("wisal_chat_wallpapers", 0).getInt(person.uid ?: "preview", 0).coerceIn(ChatWallpapers.indices))
     }
@@ -532,15 +595,27 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, cursorColor = Gold
                 )
             )
-            IconButton(modifier = Modifier.size(36.dp), onClick = {
+            IconButton(modifier = Modifier.size(36.dp), enabled = !uploadingImage, onClick = {
                 if (message.isNotBlank()) {
                     val outgoing = message.trim()
                     if (person.uid != null) {
                         WisalMessaging.sendText(person.uid, outgoing, onError = { sendError = it }, onSent = { WisalMessaging.playMessageTone() })
                     } else sent = sent + outgoing
                     message = ""
+                } else if (isRecordingVoice) {
+                    stopVoiceRecording()
+                } else if (person.uid == null) {
+                    sendError = "افتح محادثة حقيقية لتسجيل رسالة صوتية."
+                } else {
+                    voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                 }
-            }) { Icon(Icons.Default.Send, null, tint = Gold) }
+            }) {
+                Icon(
+                    if (message.isNotBlank()) Icons.Default.Send else if (isRecordingVoice) Icons.Default.Stop else Icons.Default.Mic,
+                    contentDescription = if (message.isNotBlank()) "إرسال" else if (isRecordingVoice) "إيقاف وإرسال التسجيل" else "تسجيل رسالة صوتية",
+                    tint = if (isRecordingVoice) Color(0xFFD32F2F) else Gold
+                )
+            }
         }
         if (showWallpaperPicker) {
             AlertDialog(
