@@ -1286,7 +1286,10 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
 @Composable
 fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
     var profiles by remember(group.id) { mutableStateOf(emptyMap<String, WisalPublicProfile>()) }
+    val admins = remember(group.id) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(group.admins.ifEmpty { listOf(group.createdBy) }) } }
     var loading by remember(group.id) { mutableStateOf(true) }
+    var adminFeedback by remember { mutableStateOf("") }
+    val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     LaunchedEffect(group.id, group.members) {
         val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
         val found = linkedMapOf<String, WisalPublicProfile>()
@@ -1303,8 +1306,9 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("أعضاء ${group.name}", color = Ink, fontWeight = FontWeight.Bold) },
         text = {
-            Column(Modifier.heightIn(max = 360.dp)) {
+            Column(Modifier.heightIn(max = 380.dp)) {
                 Text("${group.members.size} عضو", color = Muted, fontSize = 12.sp)
+                if (adminFeedback.isNotBlank()) Text(adminFeedback, color = Navy2, fontSize = 11.sp)
                 if (loading) CircularProgressIndicator(color = Navy2, modifier = Modifier.padding(18.dp))
                 else LazyColumn {
                     items(group.members, key = { it }) { memberId ->
@@ -1314,7 +1318,19 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(profile?.displayName?.ifBlank { "مستخدم وصال" } ?: "مستخدم وصال", color = Ink, fontWeight = FontWeight.SemiBold)
-                                Text(if (memberId == group.createdBy) "منشئ المجموعة · مشرف" else if (memberId in group.admins) "مشرف" else "عضو", color = if (memberId == group.createdBy || memberId in group.admins) Navy2 else Muted, fontSize = 11.sp)
+                                Text(if (memberId == group.createdBy) "منشئ المجموعة · مشرف" else if (memberId in admins) "مشرف" else "عضو", color = if (memberId == group.createdBy || memberId in admins) Navy2 else Muted, fontSize = 11.sp)
+                            }
+                            if (myUid == group.createdBy && memberId != group.createdBy) {
+                                TextButton(onClick = {
+                                    val promote = memberId !in admins
+                                    WisalMessaging.setGroupAdmin(group.id, memberId, promote) { ok, problem ->
+                                        if (ok) {
+                                            if (promote && memberId !in admins) admins.add(memberId)
+                                            if (!promote) admins.remove(memberId)
+                                            adminFeedback = if (promote) "تم تعيين العضو مشرفاً." else "تم إلغاء صلاحية المشرف."
+                                        } else adminFeedback = problem ?: "تعذر تحديث الصلاحية."
+                                    }
+                                }) { Text(if (memberId in admins) "إلغاء الإشراف" else "تعيين مشرف", color = Navy2, fontSize = 10.sp) }
                             }
                         }
                         HorizontalDivider(color = Color(0xFFE9EEEB))
