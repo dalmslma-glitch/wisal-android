@@ -76,6 +76,9 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                 message = task.exception?.localizedMessage ?: "تعذر التحقق من الرقم. حاول مرة أخرى."
             } else {
                 message = "تم التحقق بنجاح."
+                WisalMessaging.registerPhoneForContacts { ok, error ->
+                    if (!ok) android.util.Log.w("WisalContacts", "Phone index registration pending: ${error ?: "unknown"}")
+                }
                 onSignedIn()
             }
         }
