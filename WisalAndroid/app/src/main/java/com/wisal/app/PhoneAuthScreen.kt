@@ -120,11 +120,11 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(if (waitingForCode) Icons.Default.Verified else Icons.Default.Phone, null, tint = AuthOrange, modifier = Modifier.size(42.dp))
                             Spacer(Modifier.height(14.dp))
-                            Text(if (waitingForCode) "تأكيد رقم الهاتف" else "مرحباً بك في وصال", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                            Text(if (waitingForCode) "تأكيد رقم الهاتف" else "مرحباً بك في وصال", color = AuthInk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 if (waitingForCode) "أدخل رمز التحقق المكوّن من 6 أرقام" else "سجّل برقم هاتفك للتواصل مع جهات اتصالك",
-                                color = Color(0xFFB9C4D8), textAlign = TextAlign.Center, fontSize = 13.sp
+                                color = AuthMuted, textAlign = TextAlign.Center, fontSize = 13.sp
                             )
                             Spacer(Modifier.height(20.dp))
                             if (!waitingForCode) {
@@ -145,7 +145,7 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                                     ) {
                                         countries.forEach { country ->
                                             DropdownMenuItem(
-                                                text = { Text("${country.flag}  ${country.name}  +${country.dialCode}", color = Color.White) },
+                                                text = { Text("${country.flag}  ${country.name}  +${country.dialCode}", color = AuthInk) },
                                                 onClick = { selectedCountry = country; countryMenu = false }
                                             )
                                         }
@@ -170,8 +170,8 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                                     label = { Text("رمز التحقق") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                                        focusedBorderColor = AuthOrange, unfocusedBorderColor = Color(0xFF526078),
+                                        focusedTextColor = AuthInk, unfocusedTextColor = AuthInk,
+                                        focusedBorderColor = AuthOrange, unfocusedBorderColor = Color(0xFFD7E0E3),
                                         focusedLabelColor = AuthOrange, cursorColor = AuthOrange
                                     )
                                 )
