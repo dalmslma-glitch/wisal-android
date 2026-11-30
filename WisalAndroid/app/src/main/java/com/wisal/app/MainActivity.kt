@@ -1202,6 +1202,11 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
             contacts = found
             loading = false
             if (found.isNotEmpty()) {
+                // Re-register the signed-in, verified phone whenever Contacts opens.
+                // This repairs accounts whose first registration happened before the Worker fix.
+                WisalMessaging.registerPhoneForContacts { ok, error ->
+                    if (!ok) android.util.Log.w("WisalContacts", "Phone index refresh pending: ${error ?: "unknown"}")
+                }
                 matching = true
                 val util = com.google.i18n.phonenumbers.PhoneNumberUtil.getInstance()
                 val region = java.util.Locale.getDefault().country.ifBlank { "TR" }
