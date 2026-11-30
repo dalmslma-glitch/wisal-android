@@ -39,5 +39,6 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
+    implementation("org.jitsi.react:jitsi-meet-sdk:13.1.1") { isTransitive = true }
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
