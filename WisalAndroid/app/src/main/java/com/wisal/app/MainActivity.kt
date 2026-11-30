@@ -520,7 +520,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex])) {
         if (wallpaperIndex >= 6) WisalSpaceWallpaper(Modifier.fillMaxSize(), wallpaperIndex)
         else WisalChatDoodleWallpaper(Modifier.fillMaxSize())
-        Column(Modifier.fillMaxSize().background(Color.Transparent).imePadding()) {
+        Column(Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().imePadding()) {
         Row(
             Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -613,26 +613,29 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, cursorColor = Gold
                 )
             )
-            IconButton(modifier = Modifier.size(36.dp), enabled = !uploadingImage, onClick = {
-                if (message.isNotBlank()) {
+            if (message.isBlank()) {
+                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage, onClick = {
+                    if (isRecordingVoice) stopVoiceRecording()
+                    else if (person.uid == null) sendError = "افتح محادثة حقيقية لتسجيل رسالة صوتية."
+                    else voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                }) {
+                    Icon(
+                        if (isRecordingVoice) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = if (isRecordingVoice) "إيقاف وإرسال التسجيل" else "تسجيل رسالة صوتية",
+                        tint = if (isRecordingVoice) Color(0xFFD32F2F) else Gold,
+                        modifier = Modifier.size(27.dp)
+                    )
+                }
+            } else {
+                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage, onClick = {
                     val outgoing = message.trim()
                     if (person.uid != null) {
                         WisalMessaging.sendText(person.uid, outgoing, onError = { sendError = it }, onSent = { WisalMessaging.playMessageTone() })
                     } else sent = sent + outgoing
                     message = ""
-                } else if (isRecordingVoice) {
-                    stopVoiceRecording()
-                } else if (person.uid == null) {
-                    sendError = "افتح محادثة حقيقية لتسجيل رسالة صوتية."
-                } else {
-                    voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                }) {
+                    Icon(Icons.Default.Send, contentDescription = "إرسال", tint = Gold, modifier = Modifier.size(25.dp))
                 }
-            }) {
-                Icon(
-                    if (message.isNotBlank()) Icons.Default.Send else if (isRecordingVoice) Icons.Default.Stop else Icons.Default.Mic,
-                    contentDescription = if (message.isNotBlank()) "إرسال" else if (isRecordingVoice) "إيقاف وإرسال التسجيل" else "تسجيل رسالة صوتية",
-                    tint = if (isRecordingVoice) Color(0xFFD32F2F) else Gold
-                )
             }
         }
         if (showWallpaperPicker) {
@@ -1015,6 +1018,64 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var uploadingAttachment by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var groupVoiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var groupVoiceFile by remember { mutableStateOf<File?>(null) }
+    var isRecordingGroupVoice by remember { mutableStateOf(false) }
+    val startGroupVoiceRecording: () -> Unit = {
+        try {
+            val file = File(context.cacheDir, "wisal-group-voice-${System.currentTimeMillis()}.m4a")
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioSamplingRate(44100)
+            recorder.setAudioEncodingBitRate(96000)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            groupVoiceFile = file
+            groupVoiceRecorder = recorder
+            isRecordingGroupVoice = true
+            error = "جارٍ تسجيل رسالة المجموعة… اضغط إيقاف لإرسالها."
+        } catch (problem: Exception) {
+            runCatching { groupVoiceRecorder?.release() }
+            groupVoiceRecorder = null
+            isRecordingGroupVoice = false
+            error = problem.localizedMessage ?: "تعذر بدء التسجيل. تحقق من إذن الميكروفون."
+        }
+    }
+    val stopGroupVoiceRecording: () -> Unit = {
+        val recorder = groupVoiceRecorder
+        val file = groupVoiceFile
+        if (recorder != null) {
+            val stopped = runCatching { recorder.stop() }.isSuccess
+            runCatching { recorder.release() }
+            groupVoiceRecorder = null
+            groupVoiceFile = null
+            isRecordingGroupVoice = false
+            if (stopped && file != null && file.exists() && file.length() > 0L) {
+                uploadingAttachment = true
+                WisalMessaging.sendGroupAttachment(
+                    group.id, Uri.fromFile(file), "audio/mp4",
+                    "group-voice-${System.currentTimeMillis()}.m4a",
+                    onError = { error = it },
+                    onComplete = { uploadingAttachment = false; file.delete(); if (error.startsWith("جارٍ")) error = "" }
+                )
+            } else {
+                file?.delete()
+                error = "لم يكتمل التسجيل. حاول مرة أخرى."
+            }
+        }
+    }
+    val groupVoicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startGroupVoiceRecording() else error = "يحتاج وصال إلى إذن الميكروفون لتسجيل الرسائل الصوتية."
+    }
+    DisposableEffect(group.id) {
+        onDispose {
+            groupVoiceRecorder?.let { recorder -> runCatching { recorder.stop() }; runCatching { recorder.release() } }
+            groupVoiceFile?.delete()
+        }
+    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             uploadingAttachment = true
@@ -1048,7 +1109,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         WisalMessaging.markGroupRead(group.id)
     }
     var emojiVisible by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(ChatWallpapers[0]).imePadding()) {
+    Column(Modifier.fillMaxSize().background(ChatWallpapers[0]).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(38.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             Avatar("مج", 34)
@@ -1112,14 +1173,26 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 else Icon(Icons.Default.AttachFile, contentDescription = "إرفاق", tint = Gold)
             }
             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), placeholder = { Text("اكتب رسالة للمجموعة...") }, singleLine = true)
-            IconButton(modifier = Modifier.size(38.dp), onClick = {
-                if (draft.isNotBlank()) {
+            if (draft.isBlank()) {
+                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingAttachment, onClick = {
+                    if (isRecordingGroupVoice) stopGroupVoiceRecording()
+                    else groupVoicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                }) {
+                    Icon(
+                        if (isRecordingGroupVoice) Icons.Default.Stop else Icons.Default.Mic,
+                        contentDescription = if (isRecordingGroupVoice) "إيقاف وإرسال التسجيل" else "تسجيل رسالة صوتية للمجموعة",
+                        tint = if (isRecordingGroupVoice) Color(0xFFD32F2F) else Gold,
+                        modifier = Modifier.size(27.dp)
+                    )
+                }
+            } else {
+                IconButton(modifier = Modifier.size(42.dp), onClick = {
                     val outgoing = draft
                     WisalMessaging.sendGroupText(group.id, outgoing, onError = { error = it }, onSent = { WisalMessaging.playMessageTone() })
                     draft = ""
                     emojiVisible = false
-                }
-            }) { Icon(Icons.Default.Send, null, tint = Gold) }
+                }) { Icon(Icons.Default.Send, null, tint = Gold, modifier = Modifier.size(25.dp)) }
+            }
         }
     }
     if (showAttachmentOptions) {
