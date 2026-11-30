@@ -149,7 +149,7 @@ export default {
       if (request.method === "POST" && url.pathname === "/v1/contacts/register") {
         const claims = await verifyFirebaseToken(request);
         const phone = String(claims.phone_number || "");
-        if (!/^\\+[1-9]\\d{7,14}$/.test(phone)) {
+        if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
           return json({ error: "يجب تسجيل الدخول برقم هاتف موثّق لتفعيل ظهور حسابك في جهات الاتصال." }, 400);
         }
         const lookupId = await contactLookupId(phone, env.CONTACT_LOOKUP_HMAC_KEY);
@@ -168,7 +168,7 @@ export default {
         const body = await request.json();
         const phones = Array.isArray(body.phones) ? body.phones : [];
         if (phones.length > 100) return json({ error: "يمكن مطابقة 100 رقم كحد أقصى في الطلب الواحد." }, 413);
-        const candidates = [...new Set(phones.map(v => String(v)))].filter(v => /^\\+[1-9]\\d{7,14}$/.test(v));
+        const candidates = [...new Set(phones.map(v => String(v)))].filter(v => /^\+[1-9]\d{7,14}$/.test(v));
         const matches = [];
         for (const phone of candidates) {
           const lookupId = await contactLookupId(phone, env.CONTACT_LOOKUP_HMAC_KEY);
