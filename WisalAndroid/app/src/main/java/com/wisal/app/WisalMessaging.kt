@@ -30,7 +30,7 @@ data class WisalPublicProfile(
     val photoUrl: String = ""
 )
 
-data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "", val updatedAt: Long = 0L)
+data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val admins: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "", val updatedAt: Long = 0L)
 data class WisalChatPreview(
     val otherUid: String,
     val lastMessage: String,
@@ -445,7 +445,7 @@ object WisalMessaging {
         val ref = db.collection("groups").document()
         val group = WisalGroup(
             id = ref.id, name = cleanName, createdBy = me,
-            members = listOf(me), createdAt = System.currentTimeMillis(),
+            members = listOf(me), admins = listOf(me), createdAt = System.currentTimeMillis(),
             lastMessage = "تم إنشاء المجموعة", updatedAt = System.currentTimeMillis()
         )
         ref.set(group).addOnSuccessListener { onResult(group, null) }
@@ -472,13 +472,30 @@ object WisalMessaging {
         if (target.isBlank() || target == me) { onResult(false, "أدخل معرّف حساب عضو آخر."); return }
         db.collection("groups").document(groupId).get().addOnSuccessListener { snap ->
             if (!snap.exists()) { onResult(false, "المجموعة غير موجودة."); return@addOnSuccessListener }
-            if (snap.getString("createdBy") != me) { onResult(false, "منشئ المجموعة فقط يستطيع إضافة الأعضاء حالياً."); return@addOnSuccessListener }
+            val admins = snap.get("admins") as? List<String> ?: listOf(snap.getString("createdBy").orEmpty())
+            if (snap.getString("createdBy") != me && me !in admins) { onResult(false, "مشرفو المجموعة فقط يستطيعون إضافة الأعضاء."); return@addOnSuccessListener }
             val members = snap.get("members") as? List<String> ?: emptyList()
             if (target in members) { onResult(false, "هذا الحساب عضو بالفعل."); return@addOnSuccessListener }
             if (members.size >= 100) { onResult(false, "وصلت المجموعة إلى الحد الأقصى للأعضاء."); return@addOnSuccessListener }
             db.collection("groups").document(groupId).update("members", members + target)
                 .addOnSuccessListener { onResult(true, null) }
                 .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذرت إضافة العضو. انشر قواعد Firestore المحدّثة.") }
+        }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر قراءة المجموعة.") }
+    }
+
+    fun setGroupAdmin(groupId: String, memberUid: String, makeAdmin: Boolean, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val ref = db.collection("groups").document(groupId)
+        ref.get().addOnSuccessListener { snapshot ->
+            if (!snapshot.exists()) { onResult(false, "المجموعة غير موجودة."); return@addOnSuccessListener }
+            if (snapshot.getString("createdBy") != me) { onResult(false, "منشئ المجموعة فقط يستطيع تعيين المشرفين."); return@addOnSuccessListener }
+            val members = snapshot.get("members") as? List<String> ?: emptyList()
+            if (memberUid !in members || memberUid == me) { onResult(false, "اختر عضواً آخر من المجموعة."); return@addOnSuccessListener }
+            val admins = (snapshot.get("admins") as? List<String> ?: listOf(me)).toMutableSet()
+            if (makeAdmin) admins.add(memberUid) else admins.remove(memberUid)
+            admins.add(me)
+            ref.update("admins", admins.toList()).addOnSuccessListener { onResult(true, null) }
+                .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر تحديث صلاحيات المشرف.") }
         }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر قراءة المجموعة.") }
     }
 
