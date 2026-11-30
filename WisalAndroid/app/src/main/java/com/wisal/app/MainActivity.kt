@@ -57,10 +57,11 @@ private val Ink = Color(0xFF111B21)
 private val Muted = Color(0xFF667781)
 private val Panel = Color.White
 private val ChatWallpapers = listOf(
-    Color(0xFFFFFFFF), Color(0xFFFCFDFC), Color(0xFFF8FBF9),
-    Color(0xFFFAFAFA), Color(0xFFFFFEFC), Color(0xFFF7FAFB),
-    Color(0xFFFFFFFF), Color(0xFFFBFCFC)
+    Color(0xFFF7F8F6), Color(0xFFF1F7F4), Color(0xFFFFF7F0),
+    Color(0xFFF3F5FA), Color(0xFFFFF1F5), Color(0xFFF4F7FF),
+    Color(0xFF071522), Color(0xFF11152A)
 )
+private val WallpaperNames = listOf("أبيض هادئ", "أخضر لطيف", "دفء", "ضبابي", "وردي", "أزرق", "فضاء ونجوم", "مجرات")
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "")
 private val people = listOf(
@@ -125,7 +126,7 @@ fun WisalApp(onSignOut: () -> Unit) {
             selectedGroup != null -> selectedGroup = null
         }
     }
-    MaterialTheme(colorScheme = darkColorScheme(primary = Navy2, secondary = Gold, background = Cream, surface = Panel)) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = Navy2, secondary = Gold, background = Cream, surface = Panel, onSurface = Ink, onPrimary = Color.White)) {
         CompositionLocalProvider(LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             if (showSplash) {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -500,10 +501,8 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex])) {
-        if (wallpaperIndex == 6) WisalPosterImage("MOSQUE_STORY", Modifier.fillMaxSize(), ContentScale.Crop)
-        if (wallpaperIndex == 7) WisalPosterImage("SPLASH_ART", Modifier.fillMaxSize(), ContentScale.Crop)
-        if (wallpaperIndex >= 6) Box(Modifier.fillMaxSize().background(Color(0x990B141A)))
-        WisalChatDoodleWallpaper(Modifier.fillMaxSize())
+        if (wallpaperIndex >= 6) WisalSpaceWallpaper(Modifier.fillMaxSize(), wallpaperIndex)
+        else WisalChatDoodleWallpaper(Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().background(Color.Transparent).imePadding()) {
         Row(
             Modifier.fillMaxWidth().height(48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp),
@@ -560,15 +559,13 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                 } else {
                                     Text(item.text, color = Ink, fontSize = 14.sp)
                                 }
-                                if (mine) {
-                                    val delivered = item.deliveredTo.contains(person.uid)
-                                    val read = item.readBy.contains(person.uid)
-                                    Text(
-                                        when { read -> "✓✓"; delivered -> "✓✓"; else -> "✓" },
-                                        color = if (read) Color(0xFF53BDEB) else Color(0xFFB8C6D8),
-                                        fontSize = 11.sp, textAlign = TextAlign.End,
-                                        modifier = Modifier.align(Alignment.End)
-                                    )
+                                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(android.text.format.DateFormat.format("HH:mm", item.createdAt).toString(), color = Color(0xFF7A858C), fontSize = 9.sp)
+                                    if (mine) {
+                                        val delivered = item.deliveredTo.contains(person.uid)
+                                        val read = item.readBy.contains(person.uid)
+                                        Text(when { read -> "✓✓"; delivered -> "✓✓"; else -> "✓" }, color = if (read) Color(0xFF168BC4) else Color(0xFF7A858C), fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
@@ -659,13 +656,18 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 onDismissRequest = { showAttachmentOptions = false },
                 title = { Text("إرفاق محتوى", color = Color.White) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("صورة" to "image/*", "فيديو" to "video/*", "صوت" to "audio/*", "ملف أو مستند" to "*/*").forEach { (label, mime) ->
-                            TextButton(onClick = {
-                                showAttachmentOptions = false
-                                attachmentPicker.launch(mime)
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text(label, color = Gold)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("اختر ما تريد إرساله في محادثتك", color = Muted, fontSize = 12.sp)
+                        listOf(Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("ملف صوتي", "audio/*", Icons.Default.Headphones), Triple("مستند أو ملف", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                rowItems.forEach { (label, mime, icon) ->
+                                    Surface(modifier = Modifier.weight(1f).height(86.dp).clickable { showAttachmentOptions = false; attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                            Icon(icon, contentDescription = label, tint = Navy2, modifier = Modifier.size(27.dp))
+                                            Spacer(Modifier.height(6.dp)); Text(label, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -681,6 +683,48 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     }
 }
 
+
+@Composable
+fun WisalSpaceWallpaper(modifier: Modifier = Modifier, variant: Int = 6) {
+    Canvas(modifier) {
+        drawRect(if (variant == 6) Color(0xFF071522) else Color(0xFF11152A))
+        val stars = listOf(
+            androidx.compose.ui.geometry.Offset(.08f * size.width, .10f * size.height),
+            androidx.compose.ui.geometry.Offset(.23f * size.width, .22f * size.height),
+            androidx.compose.ui.geometry.Offset(.82f * size.width, .12f * size.height),
+            androidx.compose.ui.geometry.Offset(.72f * size.width, .34f * size.height),
+            androidx.compose.ui.geometry.Offset(.13f * size.width, .55f * size.height),
+            androidx.compose.ui.geometry.Offset(.88f * size.width, .67f * size.height),
+            androidx.compose.ui.geometry.Offset(.42f * size.width, .82f * size.height),
+            androidx.compose.ui.geometry.Offset(.76f * size.width, .91f * size.height)
+        )
+        stars.forEachIndexed { i, p -> drawCircle(if (i % 2 == 0) Color(0xFFFFE7A3) else Color(0xFFB9D8FF), if (i % 3 == 0) 3.2f else 2f, p) }
+        val planetColors = listOf(Color(0xFF264E69), Color(0xFF624A7D), Color(0xFF276B68))
+        val centers = listOf(
+            androidx.compose.ui.geometry.Offset(size.width * .18f, size.height * .30f),
+            androidx.compose.ui.geometry.Offset(size.width * .82f, size.height * .53f),
+            androidx.compose.ui.geometry.Offset(size.width * .30f, size.height * .78f)
+        )
+        centers.forEachIndexed { i, c ->
+            drawCircle(planetColors[i], 25f + i * 4f, c)
+            drawCircle(Color(0xFFB7C6D4).copy(alpha = .65f), 25f + i * 4f, c, style = Stroke(1.5f))
+            drawOval(Color(0xFFB7C6D4).copy(alpha = .38f), topLeft = androidx.compose.ui.geometry.Offset(c.x - 39f, c.y - 10f), size = androidx.compose.ui.geometry.Size(78f, 20f), style = Stroke(2f))
+        }
+        val bubbleColors = listOf(Color(0xFF1C806D), Color(0xFF34536B), Color(0xFF9A5C83), Color(0xFF2478A6))
+        for (i in 0..5) {
+            val x = (i % 2) * size.width * .49f + size.width * .06f
+            val y = size.height * (.18f + i * .115f)
+            drawRoundRect(bubbleColors[i % bubbleColors.size].copy(alpha = .20f), topLeft = androidx.compose.ui.geometry.Offset(x, y), size = androidx.compose.ui.geometry.Size(size.width * .31f, 24f + (i % 2) * 5f), cornerRadius = CornerRadius(12f), style = Stroke(1.7f))
+            drawCircle(Color.White.copy(alpha = .55f), 2f, androidx.compose.ui.geometry.Offset(x + 12f, y + 12f))
+            drawLine(Color.White.copy(alpha = .35f), androidx.compose.ui.geometry.Offset(x + 20f, y + 10f), androidx.compose.ui.geometry.Offset(x + size.width * .22f, y + 10f), 1.5f)
+        }
+        for (i in 0..8) {
+            val x = size.width * ((i * 37 % 91) / 100f)
+            val y = size.height * ((i * 23 % 95) / 100f)
+            drawLine(Color(0xFFB9D8FF).copy(alpha = .28f), androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Offset(x + 8f, y - 5f), 1f)
+        }
+    }
+}
 
 @Composable
 fun WisalEmojiPicker(onEmoji: (String) -> Unit) {
