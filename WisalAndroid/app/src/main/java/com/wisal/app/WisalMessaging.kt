@@ -195,6 +195,25 @@ object WisalMessaging {
             }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.") }
     }
 
+    fun submitSupportReport(category: String, message: String, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val cleanCategory = category.trim().take(60)
+        val cleanMessage = message.trim().take(2000)
+        if (cleanCategory.length < 2 || cleanMessage.length < 10) {
+            onResult(false, "اكتب نوع المشكلة ووصفاً لا يقل عن 10 أحرف.")
+            return
+        }
+        db.collection("supportReports").add(mapOf(
+            "createdBy" to me,
+            "category" to cleanCategory,
+            "message" to cleanMessage,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "appVersion" to "1.0",
+            "platform" to "android"
+        )).addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر حفظ البلاغ.") }
+    }
+
     fun playMessageTone() {
         runCatching {
             val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
