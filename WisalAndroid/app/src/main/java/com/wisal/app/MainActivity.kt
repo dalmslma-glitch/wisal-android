@@ -1140,6 +1140,17 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
     }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    var liveGroup by remember(group.id) { mutableStateOf(group) }
+    DisposableEffect(group.id) {
+        val registration = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            .collection("groups").document(group.id)
+            .addSnapshotListener { snapshot, problem ->
+                if (problem == null && snapshot?.exists() == true) {
+                    liveGroup = snapshot.toObject(WisalGroup::class.java)?.copy(id = group.id) ?: liveGroup
+                }
+            }
+        onDispose { registration.remove() }
+    }
     var firstGroupSnapshot by remember(group.id) { mutableStateOf(true) }
     var knownGroupMessageIds by remember(group.id) { mutableStateOf(emptySet<String>()) }
     DisposableEffect(group.id) {
@@ -1167,9 +1178,9 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(group.name, color = Gold, fontWeight = FontWeight.Bold)
-                Text("${group.members.size} عضو · عرض الأعضاء", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { showMembers = true })
+                Text("${liveGroup.members.size} عضو · عرض الأعضاء", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { showMembers = true })
             }
-            if (group.createdBy == uid || uid in group.admins) {
+            if (liveGroup.createdBy == uid || uid in liveGroup.admins) {
                 IconButton(onClick = { showInvite = true }) { Icon(Icons.Default.PersonAdd, null, tint = Gold) }
             }
         }
@@ -1294,7 +1305,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             containerColor = Panel
         )
     }
-    if (showMembers) GroupMembersDialog(group = group, onDismiss = { showMembers = false })
+    if (showMembers) GroupMembersDialog(group = liveGroup, onDismiss = { showMembers = false })
 }
 
 @Composable
