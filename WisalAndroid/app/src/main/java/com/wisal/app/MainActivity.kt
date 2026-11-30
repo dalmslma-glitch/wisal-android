@@ -434,6 +434,17 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     }
     val emojiPickerVisible = remember { mutableStateOf(false) }
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null && person.uid != null) {
+            val photoFile = File(context.cacheDir, "wisal-camera-${System.currentTimeMillis()}.jpg")
+            runCatching { photoFile.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } }
+                .onSuccess {
+                    uploadingImage = true
+                    WisalMessaging.sendAttachment(person.uid!!, Uri.fromFile(photoFile), "image/jpeg", photoFile.name,
+                        onError = { sendError = it }, onComplete = { uploadingImage = false; photoFile.delete() })
+                }.onFailure { sendError = it.localizedMessage ?: "تعذر تجهيز الصورة الملتقطة." }
+        }
+    }
     val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null && person.uid != null) {
             uploadingImage = true
@@ -664,10 +675,10 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("اختر ما تريد إرساله في محادثتك", color = Muted, fontSize = 12.sp)
-                        listOf(Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("ملف صوتي", "audio/*", Icons.Default.Headphones), Triple("مستند أو ملف", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
+                        listOf(Triple("الكاميرا", "camera", Icons.Default.CameraAlt), Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("ملف صوتي", "audio/*", Icons.Default.Headphones), Triple("مستند أو ملف", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 rowItems.forEach { (label, mime, icon) ->
-                                    Surface(modifier = Modifier.weight(1f).height(86.dp).clickable { showAttachmentOptions = false; attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
+                                    Surface(modifier = Modifier.weight(1f).height(86.dp).clickable { showAttachmentOptions = false; if (mime == "camera") cameraPicker.launch() else attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                             Icon(icon, contentDescription = label, tint = Navy2, modifier = Modifier.size(27.dp))
                                             Spacer(Modifier.height(6.dp)); Text(label, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
