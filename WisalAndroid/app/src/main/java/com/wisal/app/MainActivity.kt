@@ -678,7 +678,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                         listOf(Triple("الكاميرا", "camera", Icons.Default.CameraAlt), Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("ملف صوتي", "audio/*", Icons.Default.Headphones), Triple("مستند أو ملف", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 rowItems.forEach { (label, mime, icon) ->
-                                    Surface(modifier = Modifier.weight(1f).height(86.dp).clickable { showAttachmentOptions = false; if (mime == "camera") cameraPicker.launch() else attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
+                                    Surface(modifier = Modifier.weight(1f).height(86.dp).clickable { showAttachmentOptions = false; if (mime == "camera") cameraPicker.launch(null) else attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                             Icon(icon, contentDescription = label, tint = Navy2, modifier = Modifier.size(27.dp))
                                             Spacer(Modifier.height(6.dp)); Text(label, color = Ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
