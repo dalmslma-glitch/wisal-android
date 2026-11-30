@@ -36,6 +36,9 @@ service cloud.firestore {
         && request.resource.data.members is list
         && request.resource.data.members.size() == 1
         && request.resource.data.members[0] == request.auth.uid
+        && request.resource.data.admins is list
+        && request.resource.data.admins.size() == 1
+        && request.resource.data.admins[0] == request.auth.uid
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 60;
@@ -49,12 +52,20 @@ service cloud.firestore {
             && request.resource.data.lastMessage.size() <= 1000
           )
           || (
-            resource.data.createdBy == request.auth.uid
+            (resource.data.createdBy == request.auth.uid || request.auth.uid in resource.data.admins)
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
             && request.resource.data.members is list
             && request.resource.data.members.size() <= 100
             && request.resource.data.members.size() == resource.data.members.size() + 1
             && request.resource.data.members.hasAll(resource.data.members)
+          )
+          || (
+            resource.data.createdBy == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins'])
+            && request.resource.data.admins is list
+            && request.resource.data.admins.size() <= resource.data.members.size()
+            && request.resource.data.admins.hasAll([resource.data.createdBy])
+            && resource.data.members.hasAll(request.resource.data.admins)
           )
         );
       allow delete: if false;
