@@ -152,5 +152,20 @@ service cloud.firestore {
         allow delete: if isMember(chatId) && resource.data.senderId == request.auth.uid;
       }
     }
+
+    match /supportReports/{reportId} {
+      // Reports are write-only for signed-in users; administrators can review them in Firebase Console.
+      allow create: if signedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.keys().hasOnly(['createdBy', 'category', 'message', 'createdAt', 'appVersion', 'platform'])
+        && request.resource.data.category is string
+        && request.resource.data.category.size() >= 2
+        && request.resource.data.category.size() <= 60
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 10
+        && request.resource.data.message.size() <= 2000
+        && request.resource.data.platform == 'android';
+      allow read, update, delete: if false;
+    }
   }
 }
