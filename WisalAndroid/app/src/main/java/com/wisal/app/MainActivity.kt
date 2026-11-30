@@ -1098,12 +1098,19 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             onDismissRequest = { showAttachmentOptions = false },
             title = { Text("إرفاق محتوى للمجموعة", color = Color.White) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("صورة" to "image/*", "فيديو" to "video/*", "صوت" to "audio/*", "ملف أو مستند" to "*/*").forEach { (label, mime) ->
-                        TextButton(onClick = {
-                            showAttachmentOptions = false
-                            attachmentPicker.launch(mime)
-                        }, modifier = Modifier.fillMaxWidth()) { Text(label, color = Gold) }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("اختر نوع المرفق للمجموعة", color = Muted, fontSize = 12.sp)
+                    listOf(Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("الصوت", "audio/*", Icons.Default.Headphones), Triple("المستندات", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            rowItems.forEach { (label, mime, icon) ->
+                                Surface(modifier = Modifier.weight(1f).height(82.dp).clickable { showAttachmentOptions = false; attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                        Icon(icon, contentDescription = label, tint = Navy2, modifier = Modifier.size(25.dp))
+                                        Spacer(Modifier.height(5.dp)); Text(label, color = Ink, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },
