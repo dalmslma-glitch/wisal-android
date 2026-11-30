@@ -60,6 +60,13 @@ service cloud.firestore {
             && request.resource.data.members.hasAll(resource.data.members)
           )
           || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeCallRoom', 'activeCallStartedAt'])
+            && request.resource.data.activeCallRoom is string
+            && request.resource.data.activeCallRoom.size() >= 20
+            && request.resource.data.activeCallRoom.size() <= 100
+            && request.resource.data.activeCallStartedAt is timestamp
+          )
+          || (
             resource.data.createdBy == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admins'])
             && request.resource.data.admins is list
