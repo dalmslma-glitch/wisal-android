@@ -24,6 +24,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.paint
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -53,6 +54,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessaging
 
@@ -70,7 +72,7 @@ private val ChatWallpapers = listOf(
 )
 private val WallpaperNames = listOf("أبيض هادئ", "أخضر لطيف", "دفء", "ضبابي", "وردي", "أزرق", "فضاء ونجوم", "مجرات", "طيور ورسائل")
 
-data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "")
+data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "", val phoneNumber: String = "")
 data class PhoneContact(val name: String, val number: String)
 private val people = listOf(
     Person("أحمد محمد", "السلام عليكم، كيف حالك؟", "٩:٤٢ م", "أم", 2),
@@ -438,9 +440,10 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         }
     }
     var wallpaperIndex by remember(person.uid) {
-        mutableStateOf(context.getSharedPreferences("wisal_chat_wallpapers", 0).getInt(person.uid ?: "preview", 0).coerceIn(ChatWallpapers.indices))
+        mutableStateOf(context.getSharedPreferences("wisal_chat_wallpapers", 0).getInt(person.uid ?: "preview", 8).coerceIn(ChatWallpapers.indices))
     }
     val emojiPickerVisible = remember { mutableStateOf(false) }
+    var showPersonProfile by remember { mutableStateOf(false) }
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null && person.uid != null) {
@@ -545,6 +548,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     color = if (otherTyping) Gold else Color(0xFF9EABC0), fontSize = 10.sp, maxLines = 1
                 )
             }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { showPersonProfile = true }) { Icon(Icons.Default.Info, "الملف الشخصي", tint = Gold, modifier = Modifier.size(18.dp)) }
             IconButton(modifier = Modifier.size(34.dp), onClick = { sendError = "المكالمات الصوتية ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold, modifier = Modifier.size(18.dp)) }
             IconButton(modifier = Modifier.size(34.dp), onClick = { sendError = "مكالمات الفيديو ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Videocam, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
@@ -719,9 +723,28 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             WisalEmojiPicker(onEmoji = { message += it })
         }
         }
+        if (showPersonProfile) PersonProfileDialog(person, onDismiss = { showPersonProfile = false })
     }
 }
 
+
+@Composable
+fun PersonProfileDialog(person: Person, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("الملف الشخصي", color = Ink, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                AvatarFor(person.name, 82, person.photoUrl)
+                Text(person.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                if (person.phoneNumber.isNotBlank()) Text(person.phoneNumber, color = Navy2, fontSize = 14.sp)
+                else Text("رقم الهاتف غير متاح للعرض في هذا الملف حفاظاً على الخصوصية.", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق", color = Navy2) } },
+        containerColor = Color.White
+    )
+}
 
 @Composable
 fun WisalSpaceWallpaper(modifier: Modifier = Modifier, variant: Int = 6) {
@@ -1026,6 +1049,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var showInvite by remember { mutableStateOf(false) }
+    var showMembers by remember { mutableStateOf(false) }
     var inviteUid by remember { mutableStateOf("") }
     var inviteMessage by remember { mutableStateOf("") }
     var showAttachmentOptions by remember { mutableStateOf(false) }
@@ -1122,16 +1146,16 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         WisalMessaging.markGroupRead(group.id)
     }
     var emojiVisible by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(ChatWallpapers[0]).statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().paint(painterResource(R.drawable.wisal_birds_wallpaper), contentScale = ContentScale.Crop).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(38.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             Avatar("مج", 34)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(group.name, color = Gold, fontWeight = FontWeight.Bold)
-                Text("${group.members.size} عضو", color = Muted, fontSize = 11.sp)
+                Text("${group.members.size} عضو · عرض الأعضاء", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { showMembers = true })
             }
-            if (group.createdBy == uid) {
+            if (group.createdBy == uid || uid in group.admins) {
                 IconButton(onClick = { showInvite = true }) { Icon(Icons.Default.PersonAdd, null, tint = Gold) }
             }
         }
@@ -1256,6 +1280,51 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             containerColor = Panel
         )
     }
+    if (showMembers) GroupMembersDialog(group = group, onDismiss = { showMembers = false })
+}
+
+@Composable
+fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
+    var profiles by remember(group.id) { mutableStateOf(emptyMap<String, WisalPublicProfile>()) }
+    var loading by remember(group.id) { mutableStateOf(true) }
+    LaunchedEffect(group.id, group.members) {
+        val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+        val found = linkedMapOf<String, WisalPublicProfile>()
+        group.members.forEach { memberId ->
+            runCatching {
+                val snap = db.collection("publicProfiles").document(memberId).get().await()
+                snap.toObject(WisalPublicProfile::class.java)?.let { found[memberId] = it.copy(uid = memberId) }
+            }
+        }
+        profiles = found
+        loading = false
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("أعضاء ${group.name}", color = Ink, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp)) {
+                Text("${group.members.size} عضو", color = Muted, fontSize = 12.sp)
+                if (loading) CircularProgressIndicator(color = Navy2, modifier = Modifier.padding(18.dp))
+                else LazyColumn {
+                    items(group.members, key = { it }) { memberId ->
+                        val profile = profiles[memberId]
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AvatarFor(profile?.displayName?.ifBlank { "عضو" } ?: "عضو", 42, profile?.photoUrl.orEmpty())
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(profile?.displayName?.ifBlank { "مستخدم وصال" } ?: "مستخدم وصال", color = Ink, fontWeight = FontWeight.SemiBold)
+                                Text(if (memberId == group.createdBy) "منشئ المجموعة · مشرف" else if (memberId in group.admins) "مشرف" else "عضو", color = if (memberId == group.createdBy || memberId in group.admins) Navy2 else Muted, fontSize = 11.sp)
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFE9EEEB))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق", color = Navy2) } },
+        containerColor = Color.White
+    )
 }
 
 @Composable
@@ -1376,7 +1445,7 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
                     val profile = matchesByPhone[normalizedPhone(contact.number)]
                     Row(Modifier.fillMaxWidth().clickable {
                         if (profile != null) WisalMessaging.ensureChat(profile.uid, onReady = {
-                            onOpen(Person(profile.displayName.ifBlank { contact.name }, "", "", contact.name.take(1), uid = profile.uid, photoUrl = profile.photoUrl))
+                            onOpen(Person(profile.displayName.ifBlank { contact.name }, "", "", contact.name.take(1), uid = profile.uid, photoUrl = profile.photoUrl, phoneNumber = profile.phone))
                         }, onError = { problem = it })
                     }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         AvatarFor(contact.name, 44, profile?.photoUrl.orEmpty())
