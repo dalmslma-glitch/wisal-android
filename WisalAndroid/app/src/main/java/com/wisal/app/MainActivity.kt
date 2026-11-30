@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.widget.Toast
 import android.os.Build
+import java.net.URL
+import org.jitsi.meet.sdk.JitsiMeetActivity
+import org.jitsi.meet.sdk.JitsiMeetConferenceOptions
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -1072,6 +1075,8 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var groupVoiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var groupVoiceFile by remember { mutableStateOf<File?>(null) }
     var isRecordingGroupVoice by remember { mutableStateOf(false) }
+    var startingGroupCall by remember { mutableStateOf(false) }
+    var groupCallError by remember { mutableStateOf("") }
     val startGroupVoiceRecording: () -> Unit = {
         try {
             val file = File(context.cacheDir, "wisal-group-voice-${System.currentTimeMillis()}.m4a")
@@ -1140,6 +1145,34 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
     }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    val startGroupCall: () -> Unit = {
+        if (!startingGroupCall) {
+            startingGroupCall = true
+            groupCallError = ""
+            WisalMessaging.getOrCreateGroupCallRoom(group.id) { room, problem ->
+                startingGroupCall = false
+                if (room == null) {
+                    groupCallError = problem ?: "تعذر بدء المكالمة الجماعية."
+                } else {
+                    runCatching {
+                        val options = JitsiMeetConferenceOptions.Builder()
+                            .setServerURL(URL("https://meet.jit.si"))
+                            .setRoom(room)
+                            .setAudioOnly(false)
+                            .setAudioMuted(false)
+                            .setVideoMuted(false)
+                            .setWelcomePageEnabled(false)
+                            .setFeatureFlag("welcomepage.enabled", false)
+                            .setConfigOverride("requireDisplayName", true)
+                            .build()
+                        JitsiMeetActivity.launch(context, options)
+                    }.onFailure { error ->
+                        groupCallError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
+                    }
+                }
+            }
+        }
+    }
     var liveGroup by remember(group.id) { mutableStateOf(group) }
     DisposableEffect(group.id) {
         val registration = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -1180,10 +1213,15 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 Text(group.name, color = Gold, fontWeight = FontWeight.Bold)
                 Text("${liveGroup.members.size} عضو · عرض الأعضاء", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { showMembers = true })
             }
+            IconButton(onClick = startGroupCall, enabled = !startingGroupCall) {
+                if (startingGroupCall) CircularProgressIndicator(Modifier.size(19.dp), color = Gold, strokeWidth = 2.dp)
+                else Icon(Icons.Default.VideoCall, contentDescription = "مكالمة جماعية", tint = Gold)
+            }
             if (liveGroup.createdBy == uid || uid in liveGroup.admins) {
                 IconButton(onClick = { showInvite = true }) { Icon(Icons.Default.PersonAdd, null, tint = Gold) }
             }
         }
+        if (groupCallError.isNotBlank()) Text(groupCallError, color = Color(0xFFD32F2F), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.92f)).padding(horizontal = 12.dp, vertical = 5.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
             items(messages, key = { it.id }) { msg ->
                 val mine = msg.senderId == uid
