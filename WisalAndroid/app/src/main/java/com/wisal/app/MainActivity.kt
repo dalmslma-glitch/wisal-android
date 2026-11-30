@@ -621,7 +621,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (showWallpaperPicker) {
             AlertDialog(
                 onDismissRequest = { showWallpaperPicker = false },
-                title = { Text("اختر خلفية المحادثة", color = Color.White) },
+                title = { Text("اختر خلفية المحادثة", color = Ink) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ChatWallpapers.chunked(3).forEachIndexed { rowIndex, colors ->
@@ -637,9 +637,15 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                         border = if (wallpaperIndex == index) androidx.compose.foundation.BorderStroke(2.dp, Gold) else null
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            if (index == 6) WisalPosterImage("MOSQUE_STORY", Modifier.fillMaxSize(), ContentScale.Crop)
-                                            if (index == 7) WisalPosterImage("SPLASH_ART", Modifier.fillMaxSize(), ContentScale.Crop)
-                                            if (wallpaperIndex == index) Icon(Icons.Default.Check, null, tint = Color.White)
+                                            if (index >= 6) WisalSpaceWallpaper(Modifier.fillMaxSize(), index)
+                                            else {
+                                                Box(Modifier.fillMaxSize().background(color))
+                                                WisalChatDoodleWallpaper(Modifier.fillMaxSize())
+                                            }
+                                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+                                                Text(WallpaperNames[index], color = if (index >= 6) Color.White else Ink, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().background(if (index >= 6) Color(0x99000000) else Color(0x99FFFFFF)).padding(3.dp))
+                                            }
+                                            if (wallpaperIndex == index) Icon(Icons.Default.Check, null, tint = if (index >= 6) Color.White else Navy)
                                         }
                                     }
                                 }
@@ -654,7 +660,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (showAttachmentOptions) {
             AlertDialog(
                 onDismissRequest = { showAttachmentOptions = false },
-                title = { Text("إرفاق محتوى", color = Color.White) },
+                title = { Text("إرفاق محتوى", color = Ink) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("اختر ما تريد إرساله في محادثتك", color = Muted, fontSize = 12.sp)
