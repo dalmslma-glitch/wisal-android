@@ -197,9 +197,12 @@ object WisalMessaging {
 
     fun playMessageTone() {
         runCatching {
-            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
-            tone.startTone(ToneGenerator.TONE_PROP_ACK, 110)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 250)
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 85)
+            Handler(Looper.getMainLooper()).postDelayed({
+                runCatching { tone.startTone(ToneGenerator.TONE_PROP_ACK, 95) }
+                Handler(Looper.getMainLooper()).postDelayed({ runCatching { tone.release() } }, 180)
+            }, 105)
         }
     }
 
@@ -479,7 +482,7 @@ object WisalMessaging {
         }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر قراءة المجموعة.") }
     }
 
-    fun sendGroupText(groupId: String, text: String, onError: (String) -> Unit = {}) {
+    fun sendGroupText(groupId: String, text: String, onError: (String) -> Unit = {}, onSent: () -> Unit = {}) {
         val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -489,6 +492,7 @@ object WisalMessaging {
             "createdAt" to System.currentTimeMillis(),
             "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
         )).addOnSuccessListener {
+            onSent()
             group.update(mapOf("lastMessage" to clean, "updatedAt" to System.currentTimeMillis()))
         }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال رسالة المجموعة.") }
     }
