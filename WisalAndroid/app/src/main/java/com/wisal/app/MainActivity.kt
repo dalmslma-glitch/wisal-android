@@ -1520,12 +1520,17 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     val account = FirebaseAuth.getInstance().currentUser
     var section by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var reportCategory by remember { mutableStateOf("مشكلة في التطبيق") }
+    var reportMessage by remember { mutableStateOf("") }
+    var reportSending by remember { mutableStateOf(false) }
+    var reportFeedback by remember { mutableStateOf("") }
     val options = listOf(
         "الحساب" to "رقم الهاتف ومعرّف حسابك",
         "الخصوصية" to "معلومات حول حماية حسابك",
         "المحادثات" to "الرسائل والوسائط والخلفيات",
         "الإشعارات" to "تنبيهات وصال وأذون الهاتف",
-        "المساعدة" to "معلومات التطبيق والدعم"
+        "المساعدة" to "طريقة استخدام وصال والأسئلة الشائعة",
+        "الإبلاغ عن مشكلة" to "أرسل بلاغاً إلى فريق وصال"
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1556,16 +1561,40 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                             Text("إيصالات القراءة تُحدّث عند فتح المحادثة. إعدادات الحظر والتشفير الطرفي تحتاج إلى استكمال قبل اعتبارها متاحة.", color = Muted, fontSize = 12.sp)
                         }
                         "المحادثات" -> {
-                            Text("يمكنك اختيار خلفية لكل محادثة من زر الخلفية أعلى المحادثة، وإرسال الصور والفيديو والملفات والرسائل الصوتية.", color = Ink, fontSize = 13.sp)
+                            Text("خلفية الطيور والرسائل أصبحت الخلفية الافتراضية للمحادثات والمجموعات. يمكنك تغيير خلفية المحادثة من زر الخلفية أعلى الشاشة.", color = Ink, fontSize = 13.sp)
+                            Text("يمكنك إرسال الصور والفيديو والملفات والرسائل الصوتية وصور GIF المتحركة من زر الإرفاق.", color = Muted, fontSize = 12.sp)
                             Text("حد رفع الملف الحالي 25 ميغابايت.", color = Muted, fontSize = 12.sp)
                         }
                         "الإشعارات" -> {
                             Text("اسمح بإشعارات WISAL من إعدادات أندرويد حتى يتمكن الهاتف من عرض التنبيهات.", color = Ink, fontSize = 13.sp)
                             Text("وصول التنبيهات يعتمد أيضاً على إعداد خدمة الإرسال في الخادم، لذلك لا نعلنها مكتملة قبل اختبارها.", color = Muted, fontSize = 12.sp)
                         }
-                        else -> {
-                            Text("WISAL تطبيق مراسلة من ASTOH.", color = Ink, fontSize = 13.sp)
-                            Text("نواصل تطوير الرسائل الصوتية والملفات والخصوصية والاتصال. بعض الميزات تحتاج اختباراً بين حسابين قبل إعلان جاهزيتها.", color = Muted, fontSize = 12.sp)
+                        "المساعدة" -> {
+                            Text("• لبدء محادثة: افتح جهات الاتصال واختر شخصاً يستخدم وصال.\n\n• لتغيير صورتك واسمك: افتح صفحة «حسابي».\n\n• للمجموعات: افتح مجموعة واضغط على عدد الأعضاء لعرض الأعضاء والمشرفين.\n\n• لإرسال صوت أو صورة أو GIF: استخدم زر المرفقات أو الميكروفون بجانب مربع الكتابة.\n\n• لتغيير خلفية محادثة: اضغط رمز الخلفية في أعلى المحادثة.", color = Ink, fontSize = 13.sp)
+                        }
+                        "الإبلاغ عن مشكلة" -> {
+                            Text("اكتب وصفاً واضحاً للمشكلة. سيُحفظ البلاغ في قاعدة بيانات وصال ليتمكن مسؤول التطبيق من مراجعته.", color = Muted, fontSize = 12.sp)
+                            OutlinedTextField(value = reportCategory, onValueChange = { reportCategory = it.take(60) }, modifier = Modifier.fillMaxWidth(), label = { Text("نوع المشكلة") }, singleLine = true)
+                            OutlinedTextField(value = reportMessage, onValueChange = { reportMessage = it.take(2000) }, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp), label = { Text("اشرح المشكلة") }, minLines = 3)
+                            if (reportFeedback.isNotBlank()) Text(reportFeedback, color = if (reportFeedback.startsWith("تم")) Navy2 else Color(0xFFD32F2F), fontSize = 12.sp)
+                            Button(
+                                onClick = {
+                                    reportSending = true
+                                    WisalMessaging.submitSupportReport(reportCategory, reportMessage) { ok, problem ->
+                                        reportSending = false
+                                        reportFeedback = if (ok) {
+                                            reportMessage = ""
+                                            "تم حفظ البلاغ بنجاح."
+                                        } else problem ?: "تعذر إرسال البلاغ."
+                                    }
+                                },
+                                enabled = !reportSending && reportCategory.trim().length >= 2 && reportMessage.trim().length >= 10,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Navy2)
+                            ) {
+                                if (reportSending) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                else Text("إرسال البلاغ", color = Color.White)
+                            }
                         }
                     }
                 }
