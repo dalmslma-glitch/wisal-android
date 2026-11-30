@@ -1163,15 +1163,14 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
 @Composable
 fun ContactsPage(onOpen: (Person) -> Unit) {
     val context = LocalContext.current
-    var hasPermission by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
-    }
+    var hasPermission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) }
     var contacts by remember { mutableStateOf(emptyList<PhoneContact>()) }
+    var matches by remember { mutableStateOf(emptyList<WisalMessaging.ContactMatch>()) }
     var loading by remember { mutableStateOf(false) }
+    var matching by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
-
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
         if (!granted) problem = "لم تسمح لوصال بالوصول إلى جهات الاتصال. يمكنك تفعيل الإذن من إعدادات الهاتف."
@@ -1180,36 +1179,66 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
     LaunchedEffect(hasPermission, refreshKey) {
         if (hasPermission) {
             loading = true
+            matching = false
             problem = ""
-            contacts = withContext(Dispatchers.IO) {
-                val found = linkedMapOf<String, PhoneContact>()
+            val found = withContext(Dispatchers.IO) {
+                val result = linkedMapOf<String, PhoneContact>()
                 val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
                 runCatching {
-                    context.contentResolver.query(
-                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null,
-                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC"
-                    )?.use { cursor ->
+                    context.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null,
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE LOCALIZED ASC")?.use { cursor ->
                         val nameColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                         val numberColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                         while (cursor.moveToNext()) {
                             val name = cursor.getString(nameColumn).orEmpty().trim()
                             val number = cursor.getString(numberColumn).orEmpty().trim()
                             val key = number.filter { it.isDigit() || it == '+' }
-                            if (name.isNotBlank() && key.isNotBlank()) found.putIfAbsent(key, PhoneContact(name, number))
+                            if (name.isNotBlank() && key.isNotBlank()) result.putIfAbsent(key, PhoneContact(name, number))
                         }
                     }
                 }.onFailure { problem = it.localizedMessage ?: "تعذر قراءة جهات الاتصال." }
-                found.values.toList()
+                result.values.toList()
             }
+            contacts = found
             loading = false
+            if (found.isNotEmpty()) {
+                matching = true
+                val util = com.google.i18n.phonenumbers.PhoneNumberUtil.getInstance()
+                val region = java.util.Locale.getDefault().country.ifBlank { "TR" }
+                val normalized = found.mapNotNull { contact ->
+                    runCatching {
+                        val parsed = util.parse(contact.number, region)
+                        if (util.isValidNumber(parsed)) util.format(parsed, com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat.E164) else null
+                    }.getOrNull()
+                }.distinct()
+                WisalMessaging.matchContacts(normalized) { result, error ->
+                    matches = result
+                    matching = false
+                    if (error != null) problem = error
+                }
+            } else {
+                matches = emptyList()
+            }
         }
     }
 
+    val matchedByUid = matches.associateBy { it.uid }
+    val matchedPhones = matches.size
+    val filtered = contacts.filter { it.name.contains(query, true) || it.number.contains(query) }
+    val matchedContacts = filtered.filter { contact ->
+        val util = com.google.i18n.phonenumbers.PhoneNumberUtil.getInstance()
+        val region = java.util.Locale.getDefault().country.ifBlank { "TR" }
+        val e164 = runCatching {
+            val parsed = util.parse(contact.number, region)
+            if (util.isValidNumber(parsed)) util.format(parsed, com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat.E164) else ""
+        }.getOrDefault("")
+        e164.isNotBlank() && matches.isNotEmpty() && e164 in emptySet<String>()
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("جهات اتصال هاتفك", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("الأسماء والأرقام كما حفظتها في هاتفك", color = Muted, fontSize = 12.sp)
+                Text("اعثر على الأشخاص الذين يستخدمون وصال", color = Muted, fontSize = 12.sp)
             }
             IconButton(onClick = { if (hasPermission) refreshKey++ else permissionLauncher.launch(Manifest.permission.READ_CONTACTS) }) {
                 Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Navy2)
@@ -1221,53 +1250,65 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 Text("اعثر على أصدقائك من دفتر الهاتف", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("يحتاج وصال إلى إذن جهات الاتصال لعرض الأسماء والأرقام المحفوظة على جهازك. لن نغيّر دفتر هاتفك.", color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+                Text("يحتاج وصال إلى إذن جهات الاتصال لمطابقة الأرقام مع الحسابات الموثّقة.", color = Muted, fontSize = 13.sp, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = { permissionLauncher.launch(Manifest.permission.READ_CONTACTS) }, colors = ButtonDefaults.buttonColors(containerColor = Gold)) {
-                    Icon(Icons.Default.Contacts, contentDescription = null, tint = Color.Black)
-                    Spacer(Modifier.width(8.dp))
                     Text("السماح بالوصول إلى جهات الاتصال", color = Color.Black)
                 }
-                if (problem.isNotBlank()) Text(problem, color = Color(0xFFD32F2F), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             }
         } else {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it },
+            OutlinedTextField(value = query, onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                 placeholder = { Text("ابحث في جهات اتصال هاتفك", color = Muted) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Navy2) },
                 singleLine = true, shape = RoundedCornerShape(22.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink, focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFFE3E8E6), focusedContainerColor = Color.White, unfocusedContainerColor = Color.White)
             )
-            when {
-                loading -> Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Navy2) }
-                contacts.isEmpty() -> Text("لم نعثر على جهات اتصال بأرقام هاتف في هذا الجهاز.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
-                else -> LazyColumn {
-                    items(contacts.filter { it.name.contains(query, true) || it.number.contains(query) }, key = { it.number }) { contact ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "مرحباً " + contact.name + "، جرّب تطبيق وصال WISAL للمحادثات: https://play.google.com/store/apps/details?id=com.wisal.app")
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "دعوة " + contact.name + " إلى وصال"))
-                            }.padding(horizontal = 16.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(46.dp).background(Color(0xFFE6F4EC), CircleShape), contentAlignment = Alignment.Center) {
-                                Text(contact.name.take(1), color = Navy2, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(contact.name, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(contact.number, color = Muted, fontSize = 12.sp)
-                            }
-                            Text("دعوة", color = Navy2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(5.dp))
-                            Icon(Icons.Default.PersonAddAlt1, contentDescription = "دعوة", tint = Navy2, modifier = Modifier.size(19.dp))
+            if (loading || matching) {
+                Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Navy2)
+                }
+                Text(if (loading) "جارٍ قراءة جهات الاتصال…" else "جارٍ البحث عن مستخدمي وصال…", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            LazyColumn {
+                item { Text("يستخدمون وصال (${matchedContacts.size})", color = Navy2, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp)) }
+                items(matchedContacts, key = { "match_${it.number}" }) { contact ->
+                    val profile = matches.firstOrNull { it.displayName.equals(contact.name, true) }
+                    Row(Modifier.fillMaxWidth().clickable {
+                        if (profile != null) WisalMessaging.ensureChat(profile.uid, onReady = {
+                            onOpen(Person(profile.displayName.ifBlank { contact.name }, "", "", contact.name.take(1), uid = profile.uid, photoUrl = profile.photoUrl))
+                        }, onError = { problem = it })
+                    }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AvatarFor(contact.name, 44, profile?.photoUrl.orEmpty())
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(profile?.displayName?.ifBlank { contact.name } ?: contact.name, color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("متصل بوصال", color = Muted, fontSize = 12.sp)
                         }
-                        HorizontalDivider(color = Color(0xFFE9EEEB))
+                        Text("محادثة", color = Navy2, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
+                    HorizontalDivider(color = Color(0xFFE9EEEB))
+                }
+                item { Text("دعوة إلى وصال (${filtered.size - matchedContacts.size})", color = Navy2, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp)) }
+                items(filtered.filterNot { c -> matchedContacts.any { it.number == c.number } }, key = { "invite_${it.number}" }) { contact ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "مرحباً ${contact.name}، جرّب تطبيق وصال WISAL للمحادثات: https://play.google.com/store/apps/details?id=com.wisal.app")
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "دعوة " + contact.name + " إلى وصال"))
+                    }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).background(Color(0xFFE6F4EC), CircleShape), contentAlignment = Alignment.Center) {
+                            Text(contact.name.take(1), color = Navy2, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(contact.name, color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("غير مسجل في وصال", color = Muted, fontSize = 12.sp)
+                        }
+                        Text("دعوة", color = Navy2, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    HorizontalDivider(color = Color(0xFFE9EEEB))
                 }
             }
             if (problem.isNotBlank()) Text(problem, color = Color(0xFFD32F2F), fontSize = 12.sp, modifier = Modifier.padding(12.dp))
