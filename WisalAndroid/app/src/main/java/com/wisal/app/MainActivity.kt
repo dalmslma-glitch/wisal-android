@@ -275,7 +275,7 @@ fun Chats(onOpen: (Person) -> Unit) {
                 CircularProgressIndicator(color = Gold)
             }
             conversations.isEmpty() -> Text(
-                "لا توجد محادثات بعد. افتح «جهات الاتصال» وابحث عن اسم مستخدم وصال لبدء محادثة.",
+                "لا توجد محادثات بعد. افتح جهات اتصال هاتفك وادعُ أصدقاءك إلى وصال.",
                 color = Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp)
             )
             else -> LazyColumn {
@@ -1388,7 +1388,7 @@ fun ProfilePage() {
             onValueChange = { displayName = it.take(40); feedback = "" },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("اسمك الظاهر للآخرين") },
+            label = { Text("اسم الملف الشخصي") },
             placeholder = { Text("اكتب اسمك") }
         )
         Spacer(Modifier.height(10.dp))
@@ -1401,7 +1401,7 @@ fun ProfilePage() {
                     saving = true
                     WisalMessaging.saveMyProfile(clean) { ok, problem ->
                         saving = false
-                        feedback = if (ok) "تم حفظ اسمك، ويمكن للآخرين العثور عليك بهذا الاسم." else (problem ?: "تعذر حفظ الملف الشخصي.")
+                        feedback = if (ok) "تم حفظ اسم ملفك الشخصي." else (problem ?: "تعذر حفظ الملف الشخصي.")
                     }
                 }
             },
