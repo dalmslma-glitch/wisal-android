@@ -1145,7 +1145,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
     }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-    val startGroupCall: () -> Unit = {
+    val startGroupCall: (Boolean) -> Unit = { audioOnly ->
         if (!startingGroupCall) {
             startingGroupCall = true
             groupCallError = ""
@@ -1158,9 +1158,9 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                         val options = JitsiMeetConferenceOptions.Builder()
                             .setServerURL(URL("https://meet.jit.si"))
                             .setRoom(room)
-                            .setAudioOnly(false)
+                            .setAudioOnly(audioOnly)
                             .setAudioMuted(false)
-                            .setVideoMuted(false)
+                            .setVideoMuted(audioOnly)
                             .setWelcomePageEnabled(false)
                             .setFeatureFlag("welcomepage.enabled", false)
                             .setConfigOverride("requireDisplayName", true)
@@ -1213,9 +1213,12 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 Text(group.name, color = Gold, fontWeight = FontWeight.Bold)
                 Text("${liveGroup.members.size} عضو · عرض الأعضاء", color = Color.White, fontSize = 11.sp, modifier = Modifier.clickable { showMembers = true })
             }
-            IconButton(onClick = startGroupCall, enabled = !startingGroupCall) {
+            IconButton(onClick = { startGroupCall(true) }, enabled = !startingGroupCall) {
                 if (startingGroupCall) CircularProgressIndicator(Modifier.size(19.dp), color = Gold, strokeWidth = 2.dp)
-                else Icon(Icons.Default.VideoCall, contentDescription = "مكالمة جماعية", tint = Gold)
+                else Icon(Icons.Default.Call, contentDescription = "مكالمة صوتية جماعية", tint = Gold)
+            }
+            IconButton(onClick = { startGroupCall(false) }, enabled = !startingGroupCall) {
+                Icon(Icons.Default.VideoCall, contentDescription = "مكالمة فيديو جماعية", tint = Gold)
             }
             if (liveGroup.createdBy == uid || uid in liveGroup.admins) {
                 IconButton(onClick = { showInvite = true }) { Icon(Icons.Default.PersonAdd, null, tint = Gold) }
