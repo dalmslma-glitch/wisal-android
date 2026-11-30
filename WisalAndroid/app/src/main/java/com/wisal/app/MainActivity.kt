@@ -16,7 +16,6 @@ import android.widget.Toast
 import android.os.Build
 import java.net.URL
 import org.jitsi.meet.sdk.JitsiMeetActivity
-import org.jitsi.meet.sdk.JitsiMeet
 import org.jitsi.meet.sdk.JitsiMeetConferenceOptions
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
@@ -1155,21 +1154,19 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 if (room == null) {
                     groupCallError = problem ?: "تعذر بدء المكالمة الجماعية."
                 } else {
-                    runCatching {
+                    try {
                         val options = JitsiMeetConferenceOptions.Builder()
                             .setServerURL(URL("https://meet.jit.si"))
                             .setRoom(room)
                             .setAudioOnly(audioOnly)
                             .setAudioMuted(false)
                             .setVideoMuted(audioOnly)
-                            .setWelcomePageEnabled(false)
                             .setFeatureFlag("welcomepage.enabled", false)
                             .setConfigOverride("requireDisplayName", true)
                             .build()
-                        JitsiMeet.instantiateReactNative(context)
                         JitsiMeetActivity.launch(context, options)
-                    }.onFailure { error ->
-                        groupCallError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
+                    } catch (callError: Exception) {
+                        groupCallError = callError.localizedMessage ?: "تعذر فتح شاشة المكالمة."
                     }
                 }
             }
