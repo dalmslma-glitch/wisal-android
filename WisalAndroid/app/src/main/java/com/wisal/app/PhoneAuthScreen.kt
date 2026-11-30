@@ -31,9 +31,11 @@ import com.google.i18n.phonenumbers.PhoneNumberUtil
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-private val AuthOrange = Color(0xFF25D366)
-private val AuthBackground = Color(0xFF0B141A)
-private val AuthPanel = Color(0xFF202C33)
+private val AuthOrange = Color(0xFF128C7E)
+private val AuthBackground = Color(0xFFF7F8FA)
+private val AuthPanel = Color.White
+private val AuthInk = Color(0xFF111B21)
+private val AuthMuted = Color(0xFF667781)
 
 private data class WisalCountry(val region: String, val name: String, val dialCode: Int) {
     val flag: String get() = region.uppercase(Locale.ROOT).map {
@@ -100,11 +102,9 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = AuthOrange, background = AuthBackground, surface = AuthPanel)) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = AuthOrange, background = AuthBackground, surface = AuthPanel, onSurface = AuthInk, onBackground = AuthInk)) {
         CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             Box(Modifier.fillMaxSize().background(AuthBackground)) {
-                WisalPosterImage("MOSQUE_STORY", Modifier.fillMaxSize(), ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Color(0xD90B141A)))
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -112,9 +112,9 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                 ) {
                     Spacer(Modifier.height(36.dp))
                     Text("W", color = AuthOrange, fontSize = 46.sp, fontWeight = FontWeight.Black)
-                    Text("وِصال", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    Text("وِصال", color = AuthInk, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(7.dp))
-                    Text("رسائلك تقرّب المسافات", color = Color(0xFFB9C4D8), fontSize = 15.sp)
+                    Text("رسائلك تقرّب المسافات", color = AuthMuted, fontSize = 15.sp)
                     Spacer(Modifier.height(28.dp))
                     Surface(color = AuthPanel, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -133,7 +133,7 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                                         onClick = { countryMenu = true },
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AuthInk)
                                     ) {
                                         Text("${selectedCountry.flag}  ${selectedCountry.name}  +${selectedCountry.dialCode}", modifier = Modifier.weight(1f), textAlign = TextAlign.Start)
                                         Text("⌄", color = AuthOrange, fontSize = 20.sp)
@@ -158,8 +158,8 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                                     label = { Text("رقم الهاتف") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                                        focusedBorderColor = AuthOrange, unfocusedBorderColor = Color(0xFF526078),
+                                        focusedTextColor = AuthInk, unfocusedTextColor = AuthInk,
+                                        focusedBorderColor = AuthOrange, unfocusedBorderColor = Color(0xFFD7E0E3),
                                         focusedLabelColor = AuthOrange, cursorColor = AuthOrange
                                     )
                                 )
@@ -216,12 +216,12 @@ fun PhoneAuthScreen(onSignedIn: () -> Unit) {
                             }
                             if (message.isNotBlank()) {
                                 Spacer(Modifier.height(10.dp))
-                                Text(message, color = if (message.contains("نجاح")) AuthOrange else Color(0xFFFFB4AB), textAlign = TextAlign.Center, fontSize = 12.sp)
+                                Text(message, color = if (message.contains("نجاح")) AuthOrange else Color(0xFFB3261E), textAlign = TextAlign.Center, fontSize = 12.sp)
                             }
                         }
                     }
                     Spacer(Modifier.height(22.dp))
-                    Text("تواصل خاص مع عائلتك وأصدقائك", color = Color(0xFF7F8CA3), fontSize = 12.sp)
+                    Text("تواصل خاص مع عائلتك وأصدقائك", color = AuthMuted, fontSize = 12.sp)
                     Spacer(Modifier.height(30.dp))
                 }
             }
