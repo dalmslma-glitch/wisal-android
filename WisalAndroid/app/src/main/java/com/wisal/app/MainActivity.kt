@@ -33,7 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import coil.ImageLoader
 import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -364,6 +367,12 @@ fun Avatar(text: String, size: Int = 48) {
 
 @Composable
 fun ChatScreen(person: Person, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val gifImageLoader = remember(context) {
+        ImageLoader.Builder(context).components {
+            if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
+        }.build()
+    }
     var message by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf(listOf<String>()) }
     var cloudMessages by remember(person.uid) { mutableStateOf(emptyList<WisalMessage>()) }
@@ -375,7 +384,6 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var uploadingImage by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var showWallpaperPicker by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var voiceFile by remember { mutableStateOf<File?>(null) }
     var isRecordingVoice by remember { mutableStateOf(false) }
@@ -574,6 +582,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                 } else if (item.type == "image" && item.mediaUrl.isNotBlank()) {
                                     AsyncImage(
                                         model = item.mediaUrl,
+                                        imageLoader = gifImageLoader,
                                         contentDescription = "صورة مرسلة",
                                         modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)),
                                         contentScale = ContentScale.Fit,
@@ -701,7 +710,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("اختر ما تريد إرساله في محادثتك", color = Muted, fontSize = 12.sp)
-                        listOf(Triple("الكاميرا", "camera", Icons.Default.CameraAlt), Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("ملف صوتي", "audio/*", Icons.Default.Headphones), Triple("مستند أو ملف", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
+                        listOf(Triple("الكاميرا", "camera", Icons.Default.CameraAlt), Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("GIF متحرك", "image/gif", Icons.Default.Image), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("ملف صوتي", "audio/*", Icons.Default.Headphones), Triple("مستند أو ملف", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 rowItems.forEach { (label, mime, icon) ->
                                     Surface(modifier = Modifier.weight(1f).height(86.dp).clickable { showAttachmentOptions = false; if (mime == "camera") cameraPicker.launch(null) else attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
@@ -1045,6 +1054,12 @@ fun GroupsPage(onOpen: (WisalGroup) -> Unit) {
 
 @Composable
 fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val gifImageLoader = remember(context) {
+        ImageLoader.Builder(context).components {
+            if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
+        }.build()
+    }
     var messages by remember(group.id) { mutableStateOf(emptyList<WisalMessage>()) }
     var draft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
@@ -1054,7 +1069,6 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var inviteMessage by remember { mutableStateOf("") }
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var uploadingAttachment by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     var groupVoiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var groupVoiceFile by remember { mutableStateOf<File?>(null) }
     var isRecordingGroupVoice by remember { mutableStateOf(false) }
@@ -1170,7 +1184,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                                 WisalAudioMessage(msg.mediaUrl, mine)
                             } else if (msg.type == "image" && msg.mediaUrl.isNotBlank()) {
                                 AsyncImage(
-                                    model = msg.mediaUrl, contentDescription = "صورة في المجموعة",
+                                    model = msg.mediaUrl, imageLoader = gifImageLoader, contentDescription = "صورة في المجموعة",
                                     modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 300.dp).clip(RoundedCornerShape(10.dp)),
                                     contentScale = ContentScale.Fit
                                 )
@@ -1239,7 +1253,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("اختر نوع المرفق للمجموعة", color = Muted, fontSize = 12.sp)
-                    listOf(Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("الصوت", "audio/*", Icons.Default.Headphones), Triple("المستندات", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
+                    listOf(Triple("الصور", "image/*", Icons.Default.PhotoLibrary), Triple("GIF متحرك", "image/gif", Icons.Default.Image), Triple("الفيديو", "video/*", Icons.Default.VideoLibrary), Triple("الصوت", "audio/*", Icons.Default.Headphones), Triple("المستندات", "*/*", Icons.Default.Description)).chunked(2).forEach { rowItems ->
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             rowItems.forEach { (label, mime, icon) ->
                                 Surface(modifier = Modifier.weight(1f).height(82.dp).clickable { showAttachmentOptions = false; attachmentPicker.launch(mime) }, color = Color(0xFFF3F8F5), shape = RoundedCornerShape(14.dp)) {
