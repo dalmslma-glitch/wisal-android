@@ -207,7 +207,7 @@ object WisalMessaging {
     private val mediaExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    data class ContactMatch(val uid: String, val displayName: String, val photoUrl: String)
+    data class ContactMatch(val uid: String, val phone: String, val displayName: String, val photoUrl: String)
 
     private fun contactRequest(path: String, payload: JSONObject, callback: (JSONObject?, String?) -> Unit) {
         val user = auth.currentUser
@@ -245,7 +245,7 @@ object WisalMessaging {
     }
 
     fun matchContacts(e164Phones: List<String>, onResult: (List<ContactMatch>, String?) -> Unit) {
-        val unique = e164Phones.distinct().filter { it.matches(Regex("^\\\\+[1-9]\\\\d{7,14}$")) }
+        val unique = e164Phones.distinct().filter { it.matches(Regex("^\\+[1-9]\\d{7,14}$")) }
         if (unique.isEmpty()) { onResult(emptyList(), null); return }
         val batches = unique.chunked(100)
         val all = mutableListOf<ContactMatch>()
@@ -259,7 +259,7 @@ object WisalMessaging {
                 for (i in 0 until matches.length()) {
                     val item = matches.optJSONObject(i) ?: continue
                     val uid = item.optString("uid")
-                    if (uid.isNotBlank()) all.add(ContactMatch(uid, item.optString("displayName"), item.optString("photoUrl")))
+                    if (uid.isNotBlank()) all.add(ContactMatch(uid, item.optString("phone"), item.optString("displayName"), item.optString("photoUrl")) )
                 }
                 next(index + 1)
             }
