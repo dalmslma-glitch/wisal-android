@@ -1222,18 +1222,15 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
         }
     }
 
-    val matchedByUid = matches.associateBy { it.uid }
-    val matchedPhones = matches.size
     val filtered = contacts.filter { it.name.contains(query, true) || it.number.contains(query) }
-    val matchedContacts = filtered.filter { contact ->
-        val util = com.google.i18n.phonenumbers.PhoneNumberUtil.getInstance()
-        val region = java.util.Locale.getDefault().country.ifBlank { "TR" }
-        val e164 = runCatching {
-            val parsed = util.parse(contact.number, region)
-            if (util.isValidNumber(parsed)) util.format(parsed, com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat.E164) else ""
-        }.getOrDefault("")
-        e164.isNotBlank() && matches.isNotEmpty() && e164 in emptySet<String>()
-    }
+    val util = com.google.i18n.phonenumbers.PhoneNumberUtil.getInstance()
+    val region = java.util.Locale.getDefault().country.ifBlank { "TR" }
+    fun normalizedPhone(number: String): String = runCatching {
+        val parsed = util.parse(number, region)
+        if (util.isValidNumber(parsed)) util.format(parsed, com.google.i18n.phonenumbers.PhoneNumberUtil.PhoneNumberFormat.E164) else ""
+    }.getOrDefault("")
+    val matchesByPhone = matches.associateBy { it.phone }
+    val matchedContacts = filtered.filter { normalizedPhone(it.number) in matchesByPhone }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1273,7 +1270,7 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
             LazyColumn {
                 item { Text("يستخدمون وصال (${matchedContacts.size})", color = Navy2, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp)) }
                 items(matchedContacts, key = { "match_${it.number}" }) { contact ->
-                    val profile = matches.firstOrNull { it.displayName.equals(contact.name, true) }
+                    val profile = matchesByPhone[normalizedPhone(contact.number)]
                     Row(Modifier.fillMaxWidth().clickable {
                         if (profile != null) WisalMessaging.ensureChat(profile.uid, onReady = {
                             onOpen(Person(profile.displayName.ifBlank { contact.name }, "", "", contact.name.take(1), uid = profile.uid, photoUrl = profile.photoUrl))
