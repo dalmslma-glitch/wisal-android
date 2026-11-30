@@ -667,10 +667,13 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                         border = if (wallpaperIndex == index) androidx.compose.foundation.BorderStroke(2.dp, Gold) else null
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            if (index >= 6) WisalSpaceWallpaper(Modifier.fillMaxSize(), index)
-                                            else {
-                                                Box(Modifier.fillMaxSize().background(color))
-                                                WisalChatDoodleWallpaper(Modifier.fillMaxSize())
+                                            when (index) {
+                                                8 -> Image(painter = painterResource(R.drawable.wisal_birds_wallpaper), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                                in 6..7 -> WisalSpaceWallpaper(Modifier.fillMaxSize(), index)
+                                                else -> {
+                                                    Box(Modifier.fillMaxSize().background(color))
+                                                    WisalChatDoodleWallpaper(Modifier.fillMaxSize())
+                                                }
                                             }
                                             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
                                                 Text(WallpaperNames[index], color = if (index >= 6) Color.White else Ink, fontSize = 9.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().background(if (index >= 6) Color(0x99000000) else Color(0x99FFFFFF)).padding(3.dp))
