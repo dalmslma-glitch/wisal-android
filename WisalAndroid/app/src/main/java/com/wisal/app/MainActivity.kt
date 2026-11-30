@@ -48,6 +48,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.delay
@@ -64,9 +66,9 @@ private val Panel = Color.White
 private val ChatWallpapers = listOf(
     Color(0xFFF7F8F6), Color(0xFFF1F7F4), Color(0xFFFFF7F0),
     Color(0xFFF3F5FA), Color(0xFFFFF1F5), Color(0xFFF4F7FF),
-    Color(0xFF071522), Color(0xFF11152A)
+    Color(0xFF071522), Color(0xFF11152A), Color(0xFFF3EBDD)
 )
-private val WallpaperNames = listOf("أبيض هادئ", "أخضر لطيف", "دفء", "ضبابي", "وردي", "أزرق", "فضاء ونجوم", "مجرات")
+private val WallpaperNames = listOf("أبيض هادئ", "أخضر لطيف", "دفء", "ضبابي", "وردي", "أزرق", "فضاء ونجوم", "مجرات", "طيور ورسائل")
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "")
 data class PhoneContact(val name: String, val number: String)
@@ -518,8 +520,16 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex])) {
-        if (wallpaperIndex >= 6) WisalSpaceWallpaper(Modifier.fillMaxSize(), wallpaperIndex)
-        else WisalChatDoodleWallpaper(Modifier.fillMaxSize())
+        when (wallpaperIndex) {
+            8 -> Image(
+                painter = painterResource(R.drawable.wisal_birds_wallpaper),
+                contentDescription = "خلفية طيور ورسائل",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            in 6..7 -> WisalSpaceWallpaper(Modifier.fillMaxSize(), wallpaperIndex)
+            else -> WisalChatDoodleWallpaper(Modifier.fillMaxSize())
+        }
         Column(Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().imePadding()) {
         Row(
             Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp),
