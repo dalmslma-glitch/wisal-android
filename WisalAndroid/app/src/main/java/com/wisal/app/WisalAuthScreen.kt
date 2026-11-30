@@ -65,14 +65,15 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
                     Text("وِصال", color = FreeAuthInk, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(7.dp))
                     Text("رسائلك تقرّب المسافات", color = FreeAuthMuted, fontSize = 15.sp)
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(18.dp))
                     Surface(color = FreeAuthPanel, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Email, contentDescription = null, tint = FreeAuthOrange, modifier = Modifier.size(42.dp))
-                            Spacer(Modifier.height(12.dp))
-                            Text(if (createAccount) "أنشئ حساب وصال مجاناً" else "تسجيل الدخول", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                            Text("التسجيل بالبريد الإلكتروني لا يحتاج إلى تفعيل الفوترة", color = Color(0xFFB9C4D8), fontSize = 12.sp, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(18.dp))
+                            Icon(Icons.Default.Email, contentDescription = null, tint = FreeAuthOrange, modifier = Modifier.size(38.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text(if (createAccount) "أنشئ حساب وصال مجاناً" else "تسجيل الدخول", color = FreeAuthInk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(5.dp))
+                            Text("التسجيل بالبريد الإلكتروني متاح مجاناً", color = FreeAuthMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(14.dp))
                             if (createAccount) {
                                 OutlinedTextField(
                                     value = displayName, onValueChange = { displayName = it },
@@ -131,9 +132,9 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                                 enabled = !busy,
                                 shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = FreeAuthOrange, contentColor = Color(0xFF101522))
+                                colors = ButtonDefaults.buttonColors(containerColor = FreeAuthOrange, contentColor = Color.White)
                             ) {
-                                if (busy) CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.Black, strokeWidth = 2.dp)
+                                if (busy) CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                                 else Text(if (createAccount) "إنشاء حساب مجاني" else "دخول", fontWeight = FontWeight.Bold)
                             }
                             TextButton(onClick = { createAccount = !createAccount; message = "" }) {
