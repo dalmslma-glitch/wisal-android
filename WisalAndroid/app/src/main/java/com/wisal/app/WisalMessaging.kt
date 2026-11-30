@@ -207,6 +207,66 @@ object WisalMessaging {
     private val mediaExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    data class ContactMatch(val uid: String, val displayName: String, val photoUrl: String)
+
+    private fun contactRequest(path: String, payload: JSONObject, callback: (JSONObject?, String?) -> Unit) {
+        val user = auth.currentUser
+        if (user == null) { callback(null, "سجّل الدخول أولاً."); return }
+        user.getIdToken(false).addOnSuccessListener { token ->
+            mediaExecutor.execute {
+                try {
+                    val connection = (URL("$MEDIA_WORKER_BASE_URL$path").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 20000
+                        readTimeout = 30000
+                        doOutput = true
+                        setRequestProperty("Authorization", "Bearer ${token.token}")
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    connection.disconnect()
+                    if (code !in 200..299) throw Exception(runCatching { JSONObject(body).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() } ?: "فشل الاتصال بخدمة جهات الاتصال (HTTP $code).")
+                    val result = JSONObject(body)
+                    mainHandler.post { callback(result, null) }
+                } catch (e: Exception) {
+                    mainHandler.post { callback(null, e.localizedMessage ?: "تعذر الاتصال بخدمة جهات الاتصال.") }
+                }
+            }
+        }.addOnFailureListener { callback(null, it.localizedMessage ?: "تعذر الحصول على رمز الحساب.") }
+    }
+
+    fun registerPhoneForContacts(onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
+        contactRequest("/v1/contacts/register", JSONObject()) { result, error ->
+            onResult(result != null, error)
+        }
+    }
+
+    fun matchContacts(e164Phones: List<String>, onResult: (List<ContactMatch>, String?) -> Unit) {
+        val unique = e164Phones.distinct().filter { it.matches(Regex("^\\\\+[1-9]\\\\d{7,14}$")) }
+        if (unique.isEmpty()) { onResult(emptyList(), null); return }
+        val batches = unique.chunked(100)
+        val all = mutableListOf<ContactMatch>()
+        fun next(index: Int) {
+            if (index >= batches.size) { onResult(all.distinctBy { it.uid }, null); return }
+            val array = org.json.JSONArray()
+            batches[index].forEach { array.put(it) }
+            contactRequest("/v1/contacts/match", JSONObject().put("phones", array)) { result, error ->
+                if (error != null || result == null) { onResult(all.distinctBy { it.uid }, error); return@contactRequest }
+                val matches = result.optJSONArray("matches") ?: org.json.JSONArray()
+                for (i in 0 until matches.length()) {
+                    val item = matches.optJSONObject(i) ?: continue
+                    val uid = item.optString("uid")
+                    if (uid.isNotBlank()) all.add(ContactMatch(uid, item.optString("displayName"), item.optString("photoUrl")))
+                }
+                next(index + 1)
+            }
+        }
+        next(0)
+    }
+
     private fun uploadToB2(
         uri: Uri,
         mimeType: String,
