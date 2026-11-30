@@ -1518,6 +1518,10 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
 @Composable
 fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     val account = FirebaseAuth.getInstance().currentUser
+    val context = LocalContext.current
+    val settingsPrefs = remember { context.getSharedPreferences("wisal_settings", 0) }
+    var soundsEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("message_sounds", true)) }
+    var readReceiptsEnabled by remember { mutableStateOf(settingsPrefs.getBoolean("read_receipts", true)) }
     var section by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
     var reportCategory by remember { mutableStateOf("مشكلة في التطبيق") }
@@ -1558,7 +1562,18 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                         }
                         "الخصوصية" -> {
                             Text("لا نعرض رقم هاتفك في البحث العام؛ يظهر اسمك وصورتك العامة فقط.", color = Ink, fontSize = 13.sp)
-                            Text("إيصالات القراءة تُحدّث عند فتح المحادثة. إعدادات الحظر والتشفير الطرفي تحتاج إلى استكمال قبل اعتبارها متاحة.", color = Muted, fontSize = 12.sp)
+                            Text("إيصالات القراءة تُحدّث عند فتح المحادثة. يمكنك إيقافها من هنا.", color = Muted, fontSize = 12.sp)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("إيصالات القراءة", color = Ink, fontWeight = FontWeight.SemiBold)
+                                    Text("إيقافها يمنع إرسال علامة القراءة للآخرين.", color = Muted, fontSize = 11.sp)
+                                }
+                                Switch(checked = readReceiptsEnabled, onCheckedChange = { enabled ->
+                                    readReceiptsEnabled = enabled
+                                    settingsPrefs.edit().putBoolean("read_receipts", enabled).apply()
+                                })
+                            }
+                            Text("الحظر والتشفير الطرفي يحتاجان إلى استكمال قبل اعتبارهما متاحين.", color = Muted, fontSize = 12.sp)
                         }
                         "المحادثات" -> {
                             Text("خلفية الطيور والرسائل أصبحت الخلفية الافتراضية للمحادثات والمجموعات. يمكنك تغيير خلفية المحادثة من زر الخلفية أعلى الشاشة.", color = Ink, fontSize = 13.sp)
@@ -1567,7 +1582,17 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                         }
                         "الإشعارات" -> {
                             Text("اسمح بإشعارات WISAL من إعدادات أندرويد حتى يتمكن الهاتف من عرض التنبيهات.", color = Ink, fontSize = 13.sp)
-                            Text("وصول التنبيهات يعتمد أيضاً على إعداد خدمة الإرسال في الخادم، لذلك لا نعلنها مكتملة قبل اختبارها.", color = Muted, fontSize = 12.sp)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("صوت الرسائل", color = Ink, fontWeight = FontWeight.SemiBold)
+                                    Text("تشغيل أو إيقاف صوت التنبيه داخل وصال.", color = Muted, fontSize = 11.sp)
+                                }
+                                Switch(checked = soundsEnabled, onCheckedChange = { enabled ->
+                                    soundsEnabled = enabled
+                                    settingsPrefs.edit().putBoolean("message_sounds", enabled).apply()
+                                })
+                            }
+                            Text("وصول إشعارات الخلفية يعتمد أيضاً على إعداد خدمة الإرسال في الخادم، لذلك لا نعلنها مكتملة قبل اختبارها.", color = Muted, fontSize = 12.sp)
                         }
                         "المساعدة" -> {
                             Text("• لبدء محادثة: افتح جهات الاتصال واختر شخصاً يستخدم وصال.\n\n• لتغيير صورتك واسمك: افتح صفحة «حسابي».\n\n• للمجموعات: افتح مجموعة واضغط على عدد الأعضاء لعرض الأعضاء والمشرفين.\n\n• لإرسال صوت أو صورة أو GIF: استخدم زر المرفقات أو الميكروفون بجانب مربع الكتابة.\n\n• لتغيير خلفية محادثة: اضغط رمز الخلفية في أعلى المحادثة.", color = Ink, fontSize = 13.sp)
