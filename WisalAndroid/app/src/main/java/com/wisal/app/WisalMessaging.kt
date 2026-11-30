@@ -215,6 +215,8 @@ object WisalMessaging {
     }
 
     fun playMessageTone() {
+        val context = FirebaseApp.getInstance().applicationContext
+        if (!context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) return
         runCatching {
             val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
             tone.startTone(ToneGenerator.TONE_PROP_BEEP, 85)
@@ -604,6 +606,8 @@ object WisalMessaging {
     }
 
     fun markRead(otherUid: String) {
+        val context = FirebaseApp.getInstance().applicationContext
+        if (!context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) return
         val me = auth.currentUser?.uid ?: return
         db.collection("chats").document(chatId(otherUid)).collection("messages")
             .whereNotEqualTo("senderId", me).get().addOnSuccessListener { result ->
@@ -614,6 +618,8 @@ object WisalMessaging {
     }
 
     fun markGroupRead(groupId: String) {
+        val context = FirebaseApp.getInstance().applicationContext
+        if (!context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) return
         val me = auth.currentUser?.uid ?: return
         db.collection("groups").document(groupId).collection("messages")
             .whereNotEqualTo("senderId", me).get().addOnSuccessListener { result ->
