@@ -179,6 +179,7 @@ export default {
           const fields = profile?.fields || {};
           matches.push({
             uid,
+            phone,
             displayName: fields.displayName?.stringValue || "",
             photoUrl: fields.photoUrl?.stringValue || ""
           });
