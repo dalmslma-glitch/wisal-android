@@ -25,9 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 
-private val FreeAuthOrange = Color(0xFF25D366)
-private val FreeAuthBackground = Color(0xFF0B141A)
-private val FreeAuthPanel = Color(0xFF202C33)
+private val FreeAuthOrange = Color(0xFF128C7E)
+private val FreeAuthBackground = Color(0xFFF7F8FA)
+private val FreeAuthPanel = Color.White
+private val FreeAuthInk = Color(0xFF111B21)
+private val FreeAuthMuted = Color(0xFF667781)
 
 @Composable
 fun WisalAuthScreen(onSignedIn: () -> Unit) {
@@ -50,11 +52,9 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = FreeAuthOrange, background = FreeAuthBackground, surface = FreeAuthPanel)) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = FreeAuthOrange, background = FreeAuthBackground, surface = FreeAuthPanel, onSurface = FreeAuthInk, onBackground = FreeAuthInk)) {
         CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             Box(Modifier.fillMaxSize().background(FreeAuthBackground)) {
-                WisalPosterImage("SPLASH_ART", Modifier.fillMaxSize(), ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Color(0xD90B141A)))
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -62,9 +62,9 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
                 ) {
                     Spacer(Modifier.height(28.dp))
                     Text("W", color = FreeAuthOrange, fontSize = 46.sp, fontWeight = FontWeight.Black)
-                    Text("وِصال", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    Text("وِصال", color = FreeAuthInk, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(7.dp))
-                    Text("رسائلك تقرّب المسافات", color = Color(0xFFB9C4D8), fontSize = 15.sp)
+                    Text("رسائلك تقرّب المسافات", color = FreeAuthMuted, fontSize = 15.sp)
                     Spacer(Modifier.height(26.dp))
                     Surface(color = FreeAuthPanel, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -140,7 +140,7 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
                                 Text(if (createAccount) "لديك حساب؟ سجّل الدخول" else "ليس لديك حساب؟ أنشئ حساباً", color = FreeAuthOrange)
                             }
                             if (message.isNotBlank()) {
-                                Text(message, color = Color(0xFFFFB4AB), textAlign = TextAlign.Center, fontSize = 12.sp)
+                                Text(message, color = Color(0xFFB3261E), textAlign = TextAlign.Center, fontSize = 12.sp)
                             }
                         }
                     }
@@ -149,13 +149,13 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
                         onClick = onPhoneSelected,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FreeAuthInk)
                     ) {
                         Icon(Icons.Default.Phone, null, tint = FreeAuthOrange)
                         Spacer(Modifier.width(8.dp))
                         Text("تسجيل الدخول برقم الهاتف")
                     }
-                    Text("خيار الهاتف محفوظ للتجربة، وقد يتطلب إرسال SMS حقيقياً خطة مدفوعة.", color = Color(0xFF7F8CA3), fontSize = 11.sp, textAlign = TextAlign.Center)
+                    Text("خيار الهاتف محفوظ للتجربة، وقد يتطلب إرسال SMS حقيقياً خطة مدفوعة.", color = FreeAuthMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(28.dp))
                 }
             }
@@ -165,10 +165,10 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
 
 @Composable
 private fun authFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
+    focusedTextColor = FreeAuthInk,
+    unfocusedTextColor = FreeAuthInk,
     focusedBorderColor = FreeAuthOrange,
-    unfocusedBorderColor = Color(0xFF526078),
+    unfocusedBorderColor = Color(0xFFD7E0E3),
     focusedLabelColor = FreeAuthOrange,
     cursorColor = FreeAuthOrange
 )
