@@ -504,6 +504,34 @@ object WisalMessaging {
         }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر قراءة المجموعة.") }
     }
 
+    fun getOrCreateGroupCallRoom(groupId: String, onResult: (String?, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(null, "سجّل الدخول أولاً."); return }
+        val ref = db.collection("groups").document(groupId)
+        db.runTransaction { transaction ->
+            val snapshot = transaction.get(ref)
+            val members = snapshot.get("members") as? List<String> ?: emptyList()
+            if (!snapshot.exists() || me !in members) {
+                throw IllegalStateException("هذه المكالمة متاحة لأعضاء المجموعة فقط.")
+            }
+            val existingRoom = snapshot.getString("activeCallRoom")
+            val startedAt = snapshot.getTimestamp("activeCallStartedAt")?.toDate()?.time ?: 0L
+            val now = System.currentTimeMillis()
+            if (!existingRoom.isNullOrBlank() && startedAt > now - 4 * 60 * 60 * 1000L) {
+                existingRoom
+            } else {
+                val newRoom = "wisal-${UUID.randomUUID().toString().replace("-", "")}"
+                transaction.update(ref, mapOf(
+                    "activeCallRoom" to newRoom,
+                    "activeCallStartedAt" to com.google.firebase.Timestamp.now()
+                ))
+                newRoom
+            }
+        }.addOnSuccessListener { room -> onResult(room, null) }
+            .addOnFailureListener { error ->
+                onResult(null, error.localizedMessage ?: "تعذر إنشاء غرفة المكالمة الجماعية.")
+            }
+    }
+
     fun setGroupAdmin(groupId: String, memberUid: String, makeAdmin: Boolean, onResult: (Boolean, String?) -> Unit) {
         val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
         val ref = db.collection("groups").document(groupId)
