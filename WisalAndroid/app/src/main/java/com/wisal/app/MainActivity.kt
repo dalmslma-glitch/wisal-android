@@ -522,7 +522,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         else WisalChatDoodleWallpaper(Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().background(Color.Transparent).imePadding()) {
         Row(
-            Modifier.fillMaxWidth().height(48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp),
+            Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(modifier = Modifier.size(34.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
@@ -1028,16 +1028,28 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
     }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    var firstGroupSnapshot by remember(group.id) { mutableStateOf(true) }
+    var knownGroupMessageIds by remember(group.id) { mutableStateOf(emptySet<String>()) }
     DisposableEffect(group.id) {
         val stop = WisalMessaging.observeGroupMessages(group.id, { messages = it }, { error = it })
         onDispose { stop() }
     }
     LaunchedEffect(messages, group.id) {
+        val currentIds = messages.map { it.id }.toSet()
+        if (firstGroupSnapshot) {
+            knownGroupMessageIds = currentIds
+            firstGroupSnapshot = false
+        } else {
+            if (messages.any { it.id !in knownGroupMessageIds && it.senderId != uid }) {
+                WisalMessaging.playMessageTone()
+            }
+            knownGroupMessageIds = currentIds
+        }
         WisalMessaging.markGroupRead(group.id)
     }
     var emojiVisible by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(ChatWallpapers[0]).imePadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(38.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             Avatar("مج", 34)
             Spacer(Modifier.width(10.dp))
@@ -1103,7 +1115,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             IconButton(modifier = Modifier.size(38.dp), onClick = {
                 if (draft.isNotBlank()) {
                     val outgoing = draft
-                    WisalMessaging.sendGroupText(group.id, outgoing) { error = it }
+                    WisalMessaging.sendGroupText(group.id, outgoing, onError = { error = it }, onSent = { WisalMessaging.playMessageTone() })
                     draft = ""
                     emojiVisible = false
                 }
