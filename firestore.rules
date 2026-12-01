@@ -160,6 +160,43 @@ service cloud.firestore {
       }
     }
 
+
+    match /statuses/{statusId} {
+      allow read: if signedIn() && resource.data.expiresAt is int
+        && resource.data.expiresAt > request.time.toMillis();
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.type in ['image', 'video']
+        && request.resource.data.mediaUrl is string
+        && request.resource.data.mediaUrl.size() > 10
+        && request.resource.data.fileName is string
+        && request.resource.data.createdAt is int
+        && request.resource.data.expiresAt is int
+        && request.resource.data.expiresAt > request.time.toMillis()
+        && request.resource.data.expiresAt <= request.time.toMillis() + 86400000
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'ownerName', 'ownerPhotoUrl', 'mediaUrl',
+          'fileName', 'type', 'createdAt', 'expiresAt'
+        ]);
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+
+      match /views/{viewerUid} {
+        function statusIsActive() {
+          return exists(/databases/$(database)/documents/statuses/$(statusId))
+            && get(/databases/$(database)/documents/statuses/$(statusId)).data.expiresAt > request.time.toMillis();
+        }
+        allow create: if signedIn() && request.auth.uid == viewerUid && statusIsActive()
+          && request.resource.data.uid == viewerUid
+          && request.resource.data.keys().hasOnly(['uid', 'viewedAt']);
+        allow read: if signedIn() && (
+          request.auth.uid == viewerUid
+          || request.auth.uid == get(/databases/$(database)/documents/statuses/$(statusId)).data.ownerUid
+        );
+        allow update, delete: if false;
+      }
+    }
+
     match /supportReports/{reportId} {
       // Reports are write-only for signed-in users; administrators can review them in Firebase Console.
       allow create: if signedIn()
