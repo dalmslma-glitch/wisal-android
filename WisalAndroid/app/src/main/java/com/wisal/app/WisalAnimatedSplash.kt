@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -53,7 +54,7 @@ fun WisalAnimatedSplash() {
                     .border(4.dp, Color.White, RoundedCornerShape(46.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("W", color = Color.White, fontSize = 100.sp, fontWeight = FontWeight.Black)
+                Text("m", color = Color.White, fontSize = 104.sp, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
             }
             Spacer(Modifier.height(14.dp))
             Text("WISAL", color = Color(0xFF056B3A), fontSize = 36.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
