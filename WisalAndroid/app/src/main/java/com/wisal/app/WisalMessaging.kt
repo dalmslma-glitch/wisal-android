@@ -370,18 +370,28 @@ object WisalMessaging {
                         (uploadConnection.errorStream?.bufferedReader()?.use { it.readText() } ?: "")
                     uploadConnection.disconnect()
                     if (uploadCode !in 200..299) {
+                        // Preserve the S3 error code without exposing signed URLs or credentials.
+                        val xmlCode = Regex("<Code>([^<]+)</Code>", RegexOption.IGNORE_CASE)
+                            .find(uploadError)?.groupValues?.getOrNull(1).orEmpty()
+                        val xmlMessage = Regex("<Message>([^<]+)</Message>", RegexOption.IGNORE_CASE)
+                            .find(uploadError)?.groupValues?.getOrNull(1).orEmpty()
+                            .replace(Regex("[\\r\\n\\t]+"), " ").take(160)
                         val accessDenied = uploadError.contains("AccessDenied", ignoreCase = true) ||
-                            uploadError.contains("Unauthenticated requests", ignoreCase = true)
+                            uploadError.contains("Unauthenticated requests", ignoreCase = true) ||
+                            xmlCode.equals("AccessDenied", ignoreCase = true)
                         val safeError = when {
                             uploadCode == 403 && accessDenied ->
-                                "رفض Backblaze رفع الملف بسبب صلاحيات التخزين. يجب أن يسمح مفتاح B2 بالكتابة على الحاوية wisal-media-storage وأن يكون B2_KEY_ID وB2_APPLICATION_KEY متطابقين."
+                                "رفض Backblaze رفع الصورة (403 AccessDenied). أنشئ Application Key للحاوية wisal-media-storage بصلاحية كتابة الملفات (writeFiles)، ثم حدّث B2_KEY_ID وB2_APPLICATION_KEY في Cloudflare بالقيمتين من المفتاح نفسه."
+                            uploadCode == 403 && xmlCode.equals("SignatureDoesNotMatch", ignoreCase = true) ->
+                                "توقيع رابط Backblaze غير مطابق (SignatureDoesNotMatch). تحقق من تطابق المفتاح والمنطقة us-east-005 وإعدادات Worker."
                             uploadCode == 403 ->
-                                "لا يملك رابط الرفع صلاحية الوصول إلى التخزين (403). تحقق من مفتاح Backblaze وصلاحيات الحاوية."
+                                "رفض Backblaze طلب رفع الصورة (403" + (if (xmlCode.isNotBlank()) " $xmlCode" else "") + "). " + (if (xmlMessage.isNotBlank()) xmlMessage else "تحقق من صلاحيات المفتاح واسم الحاوية.")
                             uploadCode == 413 ->
                                 "حجم الملف أكبر من الحد المسموح به (25 ميغابايت)."
                             else ->
-                                "تعذر رفع الملف إلى التخزين (HTTP $uploadCode). حاول مجدداً."
+                                "تعذر رفع الملف إلى التخزين (HTTP $uploadCode" + (if (xmlCode.isNotBlank()) " $xmlCode" else "") + "). $xmlMessage"
                         }
+                        android.util.Log.e("WisalMessaging", "B2 upload failed: HTTP $uploadCode, S3 code=$xmlCode, message=$xmlMessage")
                         throw Exception(safeError)
                     }
                     mainHandler.post { onResult(mediaUrl, null) }
