@@ -245,8 +245,8 @@ export default {
         });
         if (!upstream.ok) {
           const detail = (await upstream.text()).slice(0, 500);
-          const code = /<Code>([^<]+)<\\/Code>/i.exec(detail)?.[1] || "";
-          const message = /<Message>([^<]+)<\\/Message>/i.exec(detail)?.[1] || "";
+          const code = /<Code>([^<]+)<\/Code>/i.exec(detail)?.[1] || "";
+          const message = /<Message>([^<]+)<\/Message>/i.exec(detail)?.[1] || "";
           const hint = code === "AccessDenied"
             ? "مفتاح Backblaze لا يملك صلاحية writeFiles على الحاوية المحددة."
             : code === "SignatureDoesNotMatch"
