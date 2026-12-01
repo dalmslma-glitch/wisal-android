@@ -67,6 +67,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 private val Navy = Color(0xFF056B3A)
 private val Navy2 = Color(0xFF078B48)
 private val Gold = Color(0xFF19B85A)
+// Keep the primary app surfaces crisp white to match the refreshed WISAL reference UI.
 private val Cream = Color.White
 private val Ink = Color(0xFF111B21)
 private val Muted = Color(0xFF667781)
