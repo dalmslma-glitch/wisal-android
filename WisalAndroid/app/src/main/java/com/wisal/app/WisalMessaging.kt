@@ -369,7 +369,21 @@ object WisalMessaging {
                     val uploadError = if (uploadCode in 200..299) "" else
                         (uploadConnection.errorStream?.bufferedReader()?.use { it.readText() } ?: "")
                     uploadConnection.disconnect()
-                    if (uploadCode !in 200..299) throw Exception("فشل رفع الملف إلى Backblaze (HTTP $uploadCode). " + uploadError.take(180))
+                    if (uploadCode !in 200..299) {
+                        val accessDenied = uploadError.contains("AccessDenied", ignoreCase = true) ||
+                            uploadError.contains("Unauthenticated requests", ignoreCase = true)
+                        val safeError = when {
+                            uploadCode == 403 && accessDenied ->
+                                "رفض Backblaze رفع الملف بسبب صلاحيات التخزين. يجب أن يسمح مفتاح B2 بالكتابة على الحاوية wisal-media-storage وأن يكون B2_KEY_ID وB2_APPLICATION_KEY متطابقين."
+                            uploadCode == 403 ->
+                                "لا يملك رابط الرفع صلاحية الوصول إلى التخزين (403). تحقق من مفتاح Backblaze وصلاحيات الحاوية."
+                            uploadCode == 413 ->
+                                "حجم الملف أكبر من الحد المسموح به (25 ميغابايت)."
+                            else ->
+                                "تعذر رفع الملف إلى التخزين (HTTP $uploadCode). حاول مجدداً."
+                        }
+                        throw Exception(safeError)
+                    }
                     mainHandler.post { onResult(mediaUrl, null) }
                 } catch (error: Exception) {
                     mainHandler.post { onResult(null, error.localizedMessage ?: "تعذر رفع الملف.") }
