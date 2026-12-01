@@ -223,6 +223,42 @@ export default {
         }
         return json({ matches });
       }
+      if (request.method === "POST" && url.pathname === "/v1/assistant/chat") {
+        await verifyFirebaseToken(request);
+        if (!env.AI || typeof env.AI.run !== "function") {
+          return json({ error: "خدمة الذكاء الاصطناعي لم تُفعّل على الخادم بعد." }, 503);
+        }
+        const body = await request.json();
+        const incoming = Array.isArray(body.messages) ? body.messages.slice(-8) : [];
+        if (incoming.length === 0 || incoming.length > 8) {
+          return json({ error: "أرسل رسالة واحدة على الأقل." }, 400);
+        }
+        const messages = [];
+        for (const item of incoming) {
+          const role = item?.role === "assistant" ? "assistant" : item?.role === "user" ? "user" : "";
+          const content = String(item?.content || "").trim();
+          if (!role || !content || content.length > 2000) {
+            return json({ error: "الرسالة غير صالحة أو طويلة جداً (الحد 2000 حرف)." }, 400);
+          }
+          messages.push({ role, content });
+        }
+        if (messages[messages.length - 1].role !== "user") {
+          return json({ error: "يجب أن تنتهي المحادثة برسالة من المستخدم." }, 400);
+        }
+        const system = {
+          role: "system",
+          content: "أنت وصال AI، مساعد تفاعلي ودود داخل تطبيق WISAL. أجب بلغة المستخدم، وافهم العربية الفصحى واللهجات العربية. كن واضحاً ومفيداً ومختصراً. ساعد في الأسئلة العامة وشرح استخدام التطبيق وصياغة الرسائل. لا تدّع أنك نفذت إجراءات داخل التطبيق. لا تطلب كلمات المرور أو رموز التحقق أو البيانات السرية. أنت مساعد فقط ولا ترسل رسائل إلى جهات الاتصال ولا تقرأ محادثاتهم."
+        };
+        const result = await env.AI.run("@cf/meta/llama-3.2-3b-instruct", {
+          messages: [system, ...messages],
+          max_tokens: 512,
+          temperature: 0.6
+        });
+        const reply = String(result?.response || "").trim();
+        if (!reply) return json({ error: "لم يتمكن المساعد من إنشاء رد. حاول مرة أخرى." }, 502);
+        return json({ reply });
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/media-upload") {
         const uid = (await verifyFirebaseToken(request)).sub;
         const mime = String(request.headers.get("Content-Type") || "application/octet-stream")
