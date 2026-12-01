@@ -223,6 +223,40 @@ export default {
         }
         return json({ matches });
       }
+      if (request.method === "POST" && url.pathname === "/v1/media-upload") {
+        const uid = (await verifyFirebaseToken(request)).sub;
+        const mime = String(request.headers.get("Content-Type") || "application/octet-stream")
+          .split(";")[0].trim().toLowerCase();
+        const name = String(request.headers.get("X-File-Name") || "attachment").slice(0, 120);
+        const declaredSize = Number(request.headers.get("Content-Length") || 0);
+        if (!allowedMime(mime)) return json({ error: "نوع الملف غير مسموح." }, 415);
+        if (!Number.isFinite(declaredSize) || declaredSize <= 0 || declaredSize > MAX_FILE_BYTES) {
+          return json({ error: "حجم الملف يجب ألا يتجاوز 25 ميغابايت." }, 413);
+        }
+        const bytes = await request.arrayBuffer();
+        if (bytes.byteLength !== declaredSize || bytes.byteLength > MAX_FILE_BYTES) {
+          return json({ error: "حجم الملف المرسل غير مطابق أو يتجاوز 25 ميغابايت." }, 400);
+        }
+        const key = `chat-media/${uid}/${crypto.randomUUID()}.${extension(name, mime)}`;
+        const upstream = await storageClient(env).fetch(objectUrl(env.B2_BUCKET_NAME, key), {
+          method: "PUT",
+          headers: { "Content-Type": mime },
+          body: bytes
+        });
+        if (!upstream.ok) {
+          const detail = (await upstream.text()).slice(0, 500);
+          const code = /<Code>([^<]+)<\\/Code>/i.exec(detail)?.[1] || "";
+          const message = /<Message>([^<]+)<\\/Message>/i.exec(detail)?.[1] || "";
+          const hint = code === "AccessDenied"
+            ? "مفتاح Backblaze لا يملك صلاحية writeFiles على الحاوية المحددة."
+            : code === "SignatureDoesNotMatch"
+              ? "توقيع S3 غير صحيح؛ تحقق من المفتاح والمنطقة us-east-005."
+              : "رفض Backblaze تخزين الملف؛ تحقق من إعدادات المفتاح والحاوية.";
+          return json({ error: hint, storageCode: code || "StorageError", detail: message }, 502);
+        }
+        return json({ mediaUrl: `${url.origin}/v1/media/${key}`, objectKey: key });
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/upload-ticket") {
         const uid = (await verifyFirebaseToken(request)).sub;
         const body = await request.json();
