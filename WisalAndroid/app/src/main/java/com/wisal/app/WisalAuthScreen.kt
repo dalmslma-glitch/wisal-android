@@ -8,7 +8,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,16 +32,13 @@ private val FreeAuthMuted = Color(0xFF667781)
 
 @Composable
 fun WisalAuthScreen(onSignedIn: () -> Unit) {
-    var phoneScreen by remember { mutableStateOf(false) }
-    if (phoneScreen) {
-        PhoneAuthScreen(onSignedIn = onSignedIn)
-    } else {
-        EmailAuthScreen(onSignedIn = onSignedIn, onPhoneSelected = { phoneScreen = true })
-    }
+    // Email/password is the active free worldwide registration method.
+    // PhoneAuthScreen remains in the project for a future SMS provider integration.
+    EmailAuthScreen(onSignedIn = onSignedIn)
 }
 
 @Composable
-private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit) {
+private fun EmailAuthScreen(onSignedIn: () -> Unit) {
     val auth = remember { FirebaseAuth.getInstance() }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -146,17 +142,12 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit, onPhoneSelected: () -> Unit)
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    OutlinedButton(
-                        onClick = onPhoneSelected,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FreeAuthInk)
-                    ) {
-                        Icon(Icons.Default.Phone, null, tint = FreeAuthOrange)
-                        Spacer(Modifier.width(8.dp))
-                        Text("تسجيل الدخول برقم الهاتف")
-                    }
-                    Text("خيار الهاتف محفوظ للتجربة، وقد يتطلب إرسال SMS حقيقياً خطة مدفوعة.", color = FreeAuthMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
+                    Text(
+                        "التسجيل برقم الهاتف سيُتاح لاحقاً عند توفير خدمة تحقق مناسبة. يمكنك الآن إنشاء حساب مجاني بالبريد الإلكتروني.",
+                        color = FreeAuthMuted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
                     Spacer(Modifier.height(28.dp))
                 }
             }
