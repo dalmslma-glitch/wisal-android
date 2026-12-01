@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:label="WISAL" tools:replace="android:label" android:icon="@drawable/ic_wisal" android:roundIcon="@drawable/ic_wisal"
+        android:label="WISAL" tools:replace="android:label" android:icon="@drawable/ic_wisal_new" android:roundIcon="@drawable/ic_wisal_new"
         android:usesCleartextTraffic="false">
         <service android:name=".WisalMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
