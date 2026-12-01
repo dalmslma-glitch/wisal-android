@@ -110,6 +110,33 @@ async function firestoreRequest(env, path, method = "GET", body = null) {
 }
 function firestoreString(value) { return { stringValue: String(value) }; }
 
+async function emailVerificationRequest(env, action, email, code = "") {
+  if (!env.WISAL_APPS_SCRIPT_URL || !env.WISAL_API_SECRET) {
+    throw new Error("خدمة التحقق بالبريد لم تُربط بعد على الخادم.");
+  }
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (normalizedEmail.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+    throw new Error("يرجى إدخال بريد إلكتروني صحيح.");
+  }
+  const response = await fetch(env.WISAL_APPS_SCRIPT_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      secret: env.WISAL_API_SECRET,
+      action,
+      email: normalizedEmail,
+      ...(code ? { code: String(code).trim() } : {})
+    }),
+    redirect: "follow"
+  });
+  if (!response.ok) throw new Error("تعذر الاتصال بخدمة إرسال رمز التحقق.");
+  let result;
+  try { result = await response.json(); }
+  catch { throw new Error("استجابة خدمة التحقق غير صالحة."); }
+  if (result.error) throw new Error(String(result.error).slice(0, 180));
+  return result;
+}
+
 function storageClient(env) {
   if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
     throw new Error("إعدادات التخزين غير مكتملة على الخادم.");
@@ -146,6 +173,16 @@ export default {
     try {
       if (request.method === "GET" && url.pathname === "/health") return json({ status: "ok", service: "wisal-media-worker" });
 
+      if (request.method === "POST" && url.pathname === "/v1/email/send-code") {
+        const body = await request.json();
+        const result = await emailVerificationRequest(env, "send", body.email);
+        return json(result);
+      }
+      if (request.method === "POST" && url.pathname === "/v1/email/verify-code") {
+        const body = await request.json();
+        const result = await emailVerificationRequest(env, "verify", body.email, body.code);
+        return json(result);
+      }
       if (request.method === "POST" && url.pathname === "/v1/contacts/register") {
         const claims = await verifyFirebaseToken(request);
         const phone = String(claims.phone_number || "");
