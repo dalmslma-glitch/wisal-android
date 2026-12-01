@@ -64,10 +64,10 @@ import kotlinx.coroutines.tasks.await
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessaging
 
-private val Navy = Color(0xFF075E54)
-private val Navy2 = Color(0xFF128C7E)
-private val Gold = Color(0xFF25D366)
-private val Cream = Color(0xFFF7F8FA)
+private val Navy = Color(0xFF056B3A)
+private val Navy2 = Color(0xFF078B48)
+private val Gold = Color(0xFF19B85A)
+private val Cream = Color(0xFFF6FBF7)
 private val Ink = Color(0xFF111B21)
 private val Muted = Color(0xFF667781)
 private val Panel = Color.White
@@ -145,7 +145,7 @@ fun WisalApp(onSignOut: () -> Unit) {
     MaterialTheme(colorScheme = lightColorScheme(primary = Navy2, secondary = Gold, background = Cream, surface = Panel, onSurface = Ink, onPrimary = Color.White)) {
         CompositionLocalProvider(LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             if (showSplash) {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Box(Modifier.fillMaxSize().background(Color.White)) {
                     WisalAnimatedSplash()
                 }
             } else if (selected != null) {
@@ -291,7 +291,7 @@ fun Chats(onOpen: (Person) -> Unit) {
             else -> LazyColumn {
                 items(conversations.filter { it.name.contains(query, ignoreCase = true) }, key = { it.uid.orEmpty() }) { person ->
                     ChatRow(person, onClick = { onOpen(person) })
-                    HorizontalDivider(color = Color(0xFF292929), thickness = 0.7.dp)
+                    HorizontalDivider(color = Color(0xFFE5EEE8), thickness = 0.7.dp)
                 }
             }
         }
