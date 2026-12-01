@@ -1,0 +1,791 @@
+package com.wisal.app
+
+import android.net.Uri
+import java.util.UUID
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import java.security.MessageDigest
+import com.google.firebase.FirebaseApp
+import android.os.Handler
+import android.os.Looper
+import android.media.AudioManager
+import android.media.ToneGenerator
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+data class WisalUser(
+    val uid: String = "",
+    val phone: String = "",
+    val displayName: String = "",
+    val photoUrl: String = "",
+    val lastSeen: Long = 0L
+)
+data class WisalPublicProfile(
+    val uid: String = "",
+    val displayName: String = "",
+    val photoUrl: String = ""
+)
+
+data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val admins: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "", val updatedAt: Long = 0L)
+data class WisalChatPreview(
+    val otherUid: String,
+    val lastMessage: String,
+    val time: String,
+    val lastSenderId: String,
+    val updatedAtMillis: Long
+)
+
+data class WisalStatus(
+    val id: String = "",
+    val ownerUid: String = "",
+    val ownerName: String = "",
+    val ownerPhotoUrl: String = "",
+    val mediaUrl: String = "",
+    val fileName: String = "",
+    val type: String = "image",
+    val createdAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val viewCount: Int = 0
+)
+
+data class WisalMessage(
+    val id: String = "",
+    val senderId: String = "",
+    val text: String = "",
+    val mediaUrl: String = "",
+    val fileName: String = "",
+    val createdAt: Long = 0L,
+    val deliveredTo: List<String> = emptyList(),
+    val readBy: List<String> = emptyList(),
+    val type: String = "text"
+)
+
+/**
+ * Cloud Firestore data layer. Chat IDs are deterministic for a pair of accounts;
+ * message status is stored per recipient so sent/delivered/read are distinct states.
+ */
+object WisalMessaging {
+    private val db get() = FirebaseFirestore.getInstance()
+    private val auth get() = FirebaseAuth.getInstance()
+
+    fun saveMyProfile(
+        displayName: String = "",
+        onResult: ((Boolean, String?) -> Unit)? = null
+    ) {
+        val user = auth.currentUser
+        if (user == null) {
+            onResult?.invoke(false, "لم يتم العثور على حساب مسجل الدخول.")
+            return
+        }
+        val data = hashMapOf(
+            "uid" to user.uid,
+            "phone" to (user.phoneNumber ?: ""),
+            "email" to (user.email ?: ""),
+            "displayName" to (displayName.ifBlank { user.displayName ?: "" }),
+            "photoUrl" to (user.photoUrl?.toString() ?: ""),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        db.collection("users").document(user.uid)
+            .set(data, com.google.firebase.firestore.SetOptions.merge())
+            .addOnSuccessListener {
+                val publicProfile = mapOf(
+                    "uid" to user.uid,
+                    "displayName" to (displayName.ifBlank { user.displayName ?: "" }),
+                    "photoUrl" to (user.photoUrl?.toString() ?: ""),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                db.collection("publicProfiles").document(user.uid)
+                    .set(publicProfile, com.google.firebase.firestore.SetOptions.merge())
+                    .addOnSuccessListener {
+                        android.util.Log.i("WisalMessaging", "Profile saved for uid=${user.uid}")
+                        onResult?.invoke(true, null)
+                    }
+                    .addOnFailureListener { error ->
+                        val message = error.localizedMessage ?: "تعذر حفظ الملف العام للحساب."
+                        android.util.Log.e("WisalMessaging", "Public profile save failed", error)
+                        onResult?.invoke(false, message)
+                    }
+            }
+            .addOnFailureListener { error ->
+                val message = error.localizedMessage ?: "تعذر حفظ بيانات الحساب في Firestore."
+                android.util.Log.e("WisalMessaging", "Profile save failed", error)
+                onResult?.invoke(false, message)
+            }
+    }
+
+    fun ensureChat(
+        otherUid: String,
+        onReady: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
+        db.collection("chats").document(chatId(otherUid))
+            .set(mapOf("members" to listOf(me, otherUid)), com.google.firebase.firestore.SetOptions.merge())
+            .addOnSuccessListener { onReady() }
+            .addOnFailureListener { onError(it.localizedMessage ?: "تعذر بدء المحادثة.") }
+    }
+
+    fun chatId(otherUid: String): String {
+        val ids = listOf(auth.currentUser?.uid ?: "unknown", otherUid).sorted()
+        return MessageDigest.getInstance("SHA-256")
+            .digest(ids.joinToString("_").toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    fun searchPublicProfiles(name: String, onResult: (List<WisalPublicProfile>, String?) -> Unit) {
+        val query = name.trim()
+        if (query.length < 2) {
+            onResult(emptyList(), "اكتب حرفين على الأقل للبحث عن مستخدم.")
+            return
+        }
+        db.collection("publicProfiles")
+            .orderBy("displayName")
+            .startAt(query)
+            .endAt(query + "\uf8ff")
+            .limit(20)
+            .get()
+            .addOnSuccessListener { result ->
+                val myUid = auth.currentUser?.uid
+                val profiles = result.documents
+                    .filter { it.id != myUid }
+                    .mapNotNull { doc -> doc.toObject(WisalPublicProfile::class.java)?.copy(uid = doc.id) }
+                onResult(profiles, if (profiles.isEmpty()) "لم نعثر على مستخدم بهذا الاسم. تأكد أن الشخص أكمل إعداد ملفه الشخصي." else null)
+            }
+            .addOnFailureListener { onResult(emptyList(), it.localizedMessage ?: "تعذر البحث عن المستخدمين.") }
+    }
+
+    fun observeMessages(otherUid: String, onChange: (List<WisalMessage>) -> Unit, onError: (String) -> Unit): () -> Unit {
+        val myUid = auth.currentUser?.uid ?: return {}
+        val ref = db.collection("chats").document(chatId(otherUid)).collection("messages")
+            .orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(200)
+        val registration = ref.addSnapshotListener { snapshot, error ->
+            if (error != null) { onError(error.localizedMessage ?: "تعذر تحميل الرسائل."); return@addSnapshotListener }
+            val messages = snapshot?.documents?.mapNotNull { doc ->
+                doc.toObject(WisalMessage::class.java)?.copy(id = doc.id)
+            }.orEmpty()
+            onChange(messages)
+            snapshot?.documents?.filter { doc ->
+                val sender = doc.getString("senderId")
+                sender != myUid && !(doc.get("deliveredTo") as? List<*>)?.contains(myUid).orFalse()
+            }?.forEach { doc ->
+                doc.reference.update("deliveredTo", FieldValue.arrayUnion(myUid))
+            }
+        }
+        return { registration.remove() }
+    }
+
+    fun sendText(otherUid: String, text: String, onError: (String) -> Unit = {}, onSent: () -> Unit = {}) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val chat = db.collection("chats").document(chatId(otherUid))
+        val message = hashMapOf(
+            "senderId" to me,
+            "text" to clean,
+            "type" to "text",
+            "createdAt" to System.currentTimeMillis(),
+            "deliveredTo" to emptyList<String>(),
+            "readBy" to listOf(me)
+        )
+        chat.set(mapOf(
+            "members" to listOf(me, otherUid)
+        ), com.google.firebase.firestore.SetOptions.merge())
+            .addOnSuccessListener {
+                chat.collection("messages").add(message)
+                    .addOnSuccessListener {
+                        onSent()
+                        chat.update(mapOf(
+                            "lastMessage" to clean,
+                            "lastSenderId" to me,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )).addOnFailureListener { onError(it.localizedMessage ?: "تم إرسال الرسالة لكن تعذر تحديث معاينة المحادثة.") }
+                    }
+                    .addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال الرسالة.") }
+            }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.") }
+    }
+
+    fun submitSupportReport(category: String, message: String, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val cleanCategory = category.trim().take(60)
+        val cleanMessage = message.trim().take(2000)
+        if (cleanCategory.length < 2 || cleanMessage.length < 10) {
+            onResult(false, "اكتب نوع المشكلة ووصفاً لا يقل عن 10 أحرف.")
+            return
+        }
+        db.collection("supportReports").add(mapOf(
+            "createdBy" to me,
+            "category" to cleanCategory,
+            "message" to cleanMessage,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "appVersion" to "1.0",
+            "platform" to "android"
+        )).addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر حفظ البلاغ.") }
+    }
+
+    fun playMessageTone() {
+        val context = FirebaseApp.getInstance().applicationContext
+        if (!context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) return
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 85)
+            Handler(Looper.getMainLooper()).postDelayed({
+                runCatching { tone.startTone(ToneGenerator.TONE_PROP_ACK, 95) }
+                Handler(Looper.getMainLooper()).postDelayed({ runCatching { tone.release() } }, 180)
+            }, 105)
+        }
+    }
+
+    private const val MEDIA_WORKER_BASE_URL = "https://wisal-android.dalmslma.workers.dev"
+    private val mediaExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    data class ContactMatch(val uid: String, val phone: String, val displayName: String, val photoUrl: String)
+
+    private fun contactRequest(path: String, payload: JSONObject, callback: (JSONObject?, String?) -> Unit) {
+        val user = auth.currentUser
+        if (user == null) { callback(null, "سجّل الدخول أولاً."); return }
+        user.getIdToken(false).addOnSuccessListener { token ->
+            mediaExecutor.execute {
+                try {
+                    val connection = (URL("$MEDIA_WORKER_BASE_URL$path").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 20000
+                        readTimeout = 30000
+                        doOutput = true
+                        setRequestProperty("Authorization", "Bearer ${token.token}")
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    connection.disconnect()
+                    if (code !in 200..299) throw Exception(runCatching { JSONObject(body).optString("error") }.getOrNull()?.takeIf { it.isNotBlank() } ?: "فشل الاتصال بخدمة جهات الاتصال (HTTP $code).")
+                    val result = JSONObject(body)
+                    mainHandler.post { callback(result, null) }
+                } catch (e: Exception) {
+                    mainHandler.post { callback(null, e.localizedMessage ?: "تعذر الاتصال بخدمة جهات الاتصال.") }
+                }
+            }
+        }.addOnFailureListener { callback(null, it.localizedMessage ?: "تعذر الحصول على رمز الحساب.") }
+    }
+
+    fun registerPhoneForContacts(onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
+        contactRequest("/v1/contacts/register", JSONObject()) { result, error ->
+            onResult(result != null, error)
+        }
+    }
+
+    fun matchContacts(e164Phones: List<String>, onResult: (List<ContactMatch>, String?) -> Unit) {
+        val unique = e164Phones.distinct().filter { it.matches(Regex("^\\+[1-9]\\d{7,14}$")) }
+        if (unique.isEmpty()) { onResult(emptyList(), null); return }
+        val batches = unique.chunked(100)
+        val all = mutableListOf<ContactMatch>()
+        fun next(index: Int) {
+            if (index >= batches.size) { onResult(all.distinctBy { it.uid }, null); return }
+            val array = org.json.JSONArray()
+            batches[index].forEach { array.put(it) }
+            contactRequest("/v1/contacts/match", JSONObject().put("phones", array)) { result, error ->
+                if (error != null || result == null) { onResult(all.distinctBy { it.uid }, error); return@contactRequest }
+                val matches = result.optJSONArray("matches") ?: org.json.JSONArray()
+                for (i in 0 until matches.length()) {
+                    val item = matches.optJSONObject(i) ?: continue
+                    val uid = item.optString("uid")
+                    if (uid.isNotBlank()) all.add(ContactMatch(uid, item.optString("phone"), item.optString("displayName"), item.optString("photoUrl")) )
+                }
+                next(index + 1)
+            }
+        }
+        next(0)
+    }
+
+    private fun uploadToB2(
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        onResult: (String?, String?) -> Unit
+    ) {
+        val user = auth.currentUser
+        if (user == null) { onResult(null, "سجّل الدخول أولاً."); return }
+        if (MEDIA_WORKER_BASE_URL.contains("SET-YOUR")) {
+            onResult(null, "لم يتم إعداد عنوان خادم تخزين وصال بعد.")
+            return
+        }
+        user.getIdToken(false).addOnSuccessListener { token ->
+            mediaExecutor.execute {
+                try {
+                    val context = FirebaseApp.getInstance().applicationContext
+                    val bytes = if (uri.scheme == "file") {
+                        val localPath = uri.path ?: throw Exception("مسار التسجيل الصوتي غير صالح.")
+                        java.io.File(localPath).readBytes()
+                    } else {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw Exception("تعذر قراءة الملف المحدد.")
+                    }
+                    if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) {
+                        throw Exception("حجم الملف يجب أن يكون بين 1 بايت و25 ميغابايت.")
+                    }
+                    val normalizedMime = mimeType.substringBefore(";").trim().lowercase().ifBlank { "application/octet-stream" }
+                    val uploadConnection = (URL("$MEDIA_WORKER_BASE_URL/v1/media-upload").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 30000
+                        readTimeout = 90000
+                        doOutput = true
+                        setFixedLengthStreamingMode(bytes.size)
+                        setRequestProperty("Authorization", "Bearer ${token.token}")
+                        setRequestProperty("Content-Type", normalizedMime)
+                        setRequestProperty("X-File-Name", fileName.take(120))
+                    }
+                    uploadConnection.outputStream.use { it.write(bytes) }
+                    val uploadCode = uploadConnection.responseCode
+                    val uploadText = (if (uploadCode in 200..299) uploadConnection.inputStream else uploadConnection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    uploadConnection.disconnect()
+                    if (uploadCode !in 200..299) {
+                        val response = runCatching { JSONObject(uploadText) }.getOrNull()
+                        val reason = response?.optString("error")?.takeIf { it.isNotBlank() }
+                        val storageCode = response?.optString("storageCode").orEmpty()
+                        android.util.Log.e("WisalMessaging", "Media upload failed: HTTP $uploadCode, storageCode=$storageCode")
+                        throw Exception(reason ?: "تعذر رفع الملف إلى التخزين (HTTP $uploadCode).")
+                    }
+                    val mediaUrl = JSONObject(uploadText).optString("mediaUrl")
+                    if (mediaUrl.isBlank()) throw Exception("تم رفع الملف لكن لم يصل رابط التخزين من الخادم.")
+                    mainHandler.post { onResult(mediaUrl, null) }
+                } catch (error: Exception) {
+                    mainHandler.post { onResult(null, error.localizedMessage ?: "تعذر رفع الملف.") }
+                }
+            }
+        }.addOnFailureListener { error ->
+            onResult(null, error.localizedMessage ?: "تعذر الحصول على رمز تسجيل الدخول.")
+        }
+    }
+
+    fun createStatus(
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        val user = auth.currentUser ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val mime = mimeType.substringBefore(";").trim().lowercase()
+        val kind = when {
+            mime.startsWith("image/") -> "image"
+            mime.startsWith("video/") -> "video"
+            else -> { onResult(false, "اختر صورة أو فيديو لنشره كحالة."); return }
+        }
+        uploadToB2(uri, mime, fileName) { mediaUrl, problem ->
+            if (mediaUrl.isNullOrBlank()) {
+                onResult(false, problem ?: "تعذر رفع الحالة.")
+                return@uploadToB2
+            }
+            val now = System.currentTimeMillis()
+            db.collection("statuses").add(mapOf(
+                "ownerUid" to user.uid,
+                "ownerName" to (user.displayName ?: user.email ?: "مستخدم وصال"),
+                "ownerPhotoUrl" to (user.photoUrl?.toString() ?: ""),
+                "mediaUrl" to mediaUrl,
+                "fileName" to fileName.take(120),
+                "type" to kind,
+                "createdAt" to now,
+                "expiresAt" to now + 24L * 60L * 60L * 1000L
+            )).addOnSuccessListener { onResult(true, null) }
+                .addOnFailureListener { onResult(false, it.localizedMessage ?: "تم رفع الملف لكن تعذر نشر الحالة في وصال.") }
+        }
+    }
+
+    fun observeStatuses(
+        onChange: (List<WisalStatus>) -> Unit,
+        onError: (String) -> Unit
+    ): () -> Unit {
+        if (auth.currentUser == null) return {}
+        val registration = db.collection("statuses")
+            .whereGreaterThan("expiresAt", System.currentTimeMillis() + 30_000L)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    onError(error.localizedMessage ?: "تعذر تحميل الحالات.")
+                    return@addSnapshotListener
+                }
+                val active = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    doc.toObject(WisalStatus::class.java)?.copy(id = doc.id)
+                }.sortedByDescending { it.createdAt }
+                onChange(active)
+                val myUid = auth.currentUser?.uid.orEmpty()
+                active.filter { it.ownerUid == myUid }.forEach { status ->
+                    db.collection("statuses").document(status.id).collection("views").get()
+                        .addOnSuccessListener { views ->
+                            onChange(active.map { if (it.id == status.id) it.copy(viewCount = views.size()) else it })
+                        }
+                }
+            }
+        return { registration.remove() }
+    }
+
+    fun markStatusViewed(statusId: String, onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val viewRef = db.collection("statuses").document(statusId).collection("views").document(me)
+        viewRef.get().addOnSuccessListener { existing ->
+            if (existing.exists()) {
+                onResult(true, null)
+            } else {
+                viewRef.set(mapOf("uid" to me, "viewedAt" to FieldValue.serverTimestamp()))
+                    .addOnSuccessListener { onResult(true, null) }
+                    .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر تسجيل مشاهدة الحالة.") }
+            }
+        }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر التحقق من مشاهدة الحالة.") }
+    }
+
+    fun sendImage(otherUid: String, uri: Uri, onError: (String) -> Unit = {}, onComplete: () -> Unit = {}) {
+        sendAttachment(otherUid, uri, "image/jpeg", "image.jpg", onError, onComplete)
+    }
+
+    fun sendAttachment(
+        otherUid: String,
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        onError: (String) -> Unit = {},
+        onComplete: () -> Unit = {}
+    ) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); onComplete(); return }
+        val conversationId = chatId(otherUid)
+        val chat = db.collection("chats").document(conversationId)
+        val safeName = fileName.ifBlank { "attachment" }.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+        val kind = when {
+            mimeType.startsWith("image/") -> "image"
+            mimeType.startsWith("video/") -> "video"
+            mimeType.startsWith("audio/") -> "audio"
+            else -> "file"
+        }
+        val preview = when (kind) {
+            "image" -> "📷 صورة"
+            "video" -> "🎬 فيديو"
+            "audio" -> "🎵 مقطع صوتي"
+            else -> "📎 $fileName"
+        }
+        chat.set(
+            mapOf("members" to listOf(me, otherUid)),
+            com.google.firebase.firestore.SetOptions.merge()
+        ).addOnSuccessListener {
+            uploadToB2(uri, mimeType, safeName) { mediaUrl, problem ->
+                if (mediaUrl == null) {
+                    onError(problem ?: "تعذر رفع المرفق.")
+                    onComplete()
+                    return@uploadToB2
+                }
+                chat.collection("messages").add(hashMapOf(
+                    "senderId" to me, "text" to preview, "mediaUrl" to mediaUrl,
+                    "fileName" to fileName, "type" to kind,
+                    "createdAt" to System.currentTimeMillis(),
+                    "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
+                )).addOnSuccessListener {
+                    chat.update(mapOf(
+                        "lastMessage" to preview,
+                        "lastSenderId" to me,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )).addOnFailureListener { onError(it.localizedMessage ?: "تم إرسال المرفق لكن تعذر تحديث معاينة المحادثة.") }
+                }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال المرفق.") }
+                    .addOnCompleteListener { onComplete() }
+            }
+        }.addOnFailureListener {
+            onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.")
+            onComplete()
+        }
+    }
+
+
+    fun updateMyPhoto(
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        displayName: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        val user = auth.currentUser ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        uploadToB2(uri, mimeType, fileName) { mediaUrl, problem ->
+            if (mediaUrl.isNullOrBlank()) {
+                onResult(false, problem ?: "تعذر رفع الصورة.")
+                return@uploadToB2
+            }
+            val name = displayName.trim().ifBlank { user.displayName.orEmpty() }
+            val privateData = mapOf(
+                "uid" to user.uid,
+                "displayName" to name,
+                "photoUrl" to mediaUrl,
+                "phone" to (user.phoneNumber ?: ""),
+                "email" to (user.email ?: ""),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val publicData = mapOf(
+                "uid" to user.uid,
+                "displayName" to name,
+                "photoUrl" to mediaUrl,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val batch = db.batch()
+            batch.set(db.collection("users").document(user.uid), privateData, com.google.firebase.firestore.SetOptions.merge())
+            batch.set(db.collection("publicProfiles").document(user.uid), publicData, com.google.firebase.firestore.SetOptions.merge())
+            batch.commit().addOnSuccessListener {
+                val profile = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                    .setPhotoUri(Uri.parse(mediaUrl)).setDisplayName(name).build()
+                user.updateProfile(profile).addOnCompleteListener {
+                    // Firestore remains the source of the public profile; Auth refresh is best-effort.
+                    onResult(true, mediaUrl)
+                }
+            }.addOnFailureListener {
+                onResult(false, it.localizedMessage ?: "تم رفع الصورة لكن تعذر حفظ بيانات الملف الشخصي.")
+            }
+        }
+    }
+
+
+    fun createGroup(name: String, onResult: (WisalGroup?, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(null, "سجّل الدخول أولاً."); return }
+        val cleanName = name.trim().take(60)
+        if (cleanName.length < 2) { onResult(null, "اسم المجموعة يجب أن يتكون من حرفين على الأقل."); return }
+        val ref = db.collection("groups").document()
+        val group = WisalGroup(
+            id = ref.id, name = cleanName, createdBy = me,
+            members = listOf(me), admins = listOf(me), createdAt = System.currentTimeMillis(),
+            lastMessage = "تم إنشاء المجموعة", updatedAt = System.currentTimeMillis()
+        )
+        ref.set(group).addOnSuccessListener { onResult(group, null) }
+            .addOnFailureListener { onResult(null, it.localizedMessage ?: "تعذر إنشاء المجموعة. تحقق من نشر قواعد Firestore الجديدة.") }
+    }
+
+    fun observeMyGroups(onChange: (List<WisalGroup>) -> Unit, onError: (String) -> Unit): () -> Unit {
+        val me = auth.currentUser?.uid ?: return {}
+        val registration = db.collection("groups").whereArrayContains("members", me)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) { onError(error.localizedMessage ?: "تعذر تحميل المجموعات."); return@addSnapshotListener }
+                val groups = snapshot?.documents?.mapNotNull { doc ->
+                    doc.toObject(WisalGroup::class.java)?.copy(id = doc.id)
+                }.orEmpty().sortedByDescending { it.updatedAt.takeIf { value -> value > 0L } ?: it.createdAt }
+                onChange(groups)
+            }
+        return { registration.remove() }
+    }
+
+
+    fun addGroupMember(groupId: String, memberUid: String, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val target = memberUid.trim()
+        if (target.isBlank() || target == me) { onResult(false, "أدخل معرّف حساب عضو آخر."); return }
+        db.collection("groups").document(groupId).get().addOnSuccessListener { snap ->
+            if (!snap.exists()) { onResult(false, "المجموعة غير موجودة."); return@addOnSuccessListener }
+            val admins = snap.get("admins") as? List<String> ?: listOf(snap.getString("createdBy").orEmpty())
+            if (snap.getString("createdBy") != me && me !in admins) { onResult(false, "مشرفو المجموعة فقط يستطيعون إضافة الأعضاء."); return@addOnSuccessListener }
+            val members = snap.get("members") as? List<String> ?: emptyList()
+            if (target in members) { onResult(false, "هذا الحساب عضو بالفعل."); return@addOnSuccessListener }
+            if (members.size >= 100) { onResult(false, "وصلت المجموعة إلى الحد الأقصى للأعضاء."); return@addOnSuccessListener }
+            db.collection("groups").document(groupId).update("members", members + target)
+                .addOnSuccessListener { onResult(true, null) }
+                .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذرت إضافة العضو. انشر قواعد Firestore المحدّثة.") }
+        }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر قراءة المجموعة.") }
+    }
+
+    fun getOrCreateGroupCallRoom(groupId: String, onResult: (String?, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(null, "سجّل الدخول أولاً."); return }
+        val ref = db.collection("groups").document(groupId)
+        db.runTransaction { transaction ->
+            val snapshot = transaction.get(ref)
+            val members = snapshot.get("members") as? List<String> ?: emptyList()
+            if (!snapshot.exists() || me !in members) {
+                throw IllegalStateException("هذه المكالمة متاحة لأعضاء المجموعة فقط.")
+            }
+            val existingRoom = snapshot.getString("activeCallRoom")
+            val startedAt = snapshot.getTimestamp("activeCallStartedAt")?.toDate()?.time ?: 0L
+            val now = System.currentTimeMillis()
+            if (!existingRoom.isNullOrBlank() && startedAt > now - 4 * 60 * 60 * 1000L) {
+                existingRoom
+            } else {
+                val newRoom = "wisal-${UUID.randomUUID().toString().replace("-", "")}"
+                transaction.update(ref, mapOf(
+                    "activeCallRoom" to newRoom,
+                    "activeCallStartedAt" to com.google.firebase.Timestamp.now()
+                ))
+                newRoom
+            }
+        }.addOnSuccessListener { room -> onResult(room, null) }
+            .addOnFailureListener { error ->
+                onResult(null, error.localizedMessage ?: "تعذر إنشاء غرفة المكالمة الجماعية.")
+            }
+    }
+
+    fun setGroupAdmin(groupId: String, memberUid: String, makeAdmin: Boolean, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val ref = db.collection("groups").document(groupId)
+        ref.get().addOnSuccessListener { snapshot ->
+            if (!snapshot.exists()) { onResult(false, "المجموعة غير موجودة."); return@addOnSuccessListener }
+            if (snapshot.getString("createdBy") != me) { onResult(false, "منشئ المجموعة فقط يستطيع تعيين المشرفين."); return@addOnSuccessListener }
+            val members = snapshot.get("members") as? List<String> ?: emptyList()
+            if (memberUid !in members || memberUid == me) { onResult(false, "اختر عضواً آخر من المجموعة."); return@addOnSuccessListener }
+            val admins = (snapshot.get("admins") as? List<String> ?: listOf(me)).toMutableSet()
+            if (makeAdmin) admins.add(memberUid) else admins.remove(memberUid)
+            admins.add(me)
+            ref.update("admins", admins.toList()).addOnSuccessListener { onResult(true, null) }
+                .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر تحديث صلاحيات المشرف.") }
+        }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر قراءة المجموعة.") }
+    }
+
+    fun sendGroupText(groupId: String, text: String, onError: (String) -> Unit = {}, onSent: () -> Unit = {}) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val group = db.collection("groups").document(groupId)
+        group.collection("messages").add(hashMapOf(
+            "senderId" to me, "text" to clean, "type" to "text",
+            "createdAt" to System.currentTimeMillis(),
+            "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
+        )).addOnSuccessListener {
+            onSent()
+            group.update(mapOf("lastMessage" to clean, "updatedAt" to System.currentTimeMillis()))
+        }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال رسالة المجموعة.") }
+    }
+
+    fun sendGroupAttachment(
+        groupId: String,
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        onError: (String) -> Unit = {},
+        onComplete: () -> Unit = {}
+    ) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); onComplete(); return }
+        val group = db.collection("groups").document(groupId)
+        val safeName = fileName.ifBlank { "attachment" }.replace(Regex("[^A-Za-z0-9._-]"), "_").take(100)
+        val kind = when {
+            mimeType.startsWith("image/") -> "image"
+            mimeType.startsWith("video/") -> "video"
+            mimeType.startsWith("audio/") -> "audio"
+            else -> "file"
+        }
+        val preview = when (kind) {
+            "image" -> "📷 صورة"
+            "video" -> "🎬 فيديو"
+            "audio" -> "🎵 مقطع صوتي"
+            else -> "📎 $fileName"
+        }
+        group.get().addOnSuccessListener { snapshot ->
+            val members = snapshot.get("members") as? List<*> ?: emptyList<Any>()
+            if (!snapshot.exists() || me !in members) {
+                onError("أنت لست عضواً في هذه المجموعة.")
+                onComplete()
+                return@addOnSuccessListener
+            }
+            uploadToB2(uri, mimeType, safeName) { mediaUrl, problem ->
+                if (mediaUrl == null) {
+                    onError(problem ?: "تعذر رفع مرفق المجموعة.")
+                    onComplete()
+                    return@uploadToB2
+                }
+                group.collection("messages").add(hashMapOf(
+                    "senderId" to me, "text" to preview, "mediaUrl" to mediaUrl,
+                    "fileName" to fileName, "type" to kind,
+                    "createdAt" to System.currentTimeMillis(),
+                    "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
+                )).addOnSuccessListener {
+                    group.update(mapOf("lastMessage" to preview, "updatedAt" to System.currentTimeMillis()))
+                }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال مرفق المجموعة.") }
+                    .addOnCompleteListener { onComplete() }
+            }
+        }.addOnFailureListener {
+            onError(it.localizedMessage ?: "تعذر التحقق من عضوية المجموعة.")
+            onComplete()
+        }
+    }
+
+    fun observeGroupMessages(groupId: String, onChange: (List<WisalMessage>) -> Unit, onError: (String) -> Unit): () -> Unit {
+        val me = auth.currentUser?.uid ?: return {}
+        val registration = db.collection("groups").document(groupId).collection("messages")
+            .orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(200)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) { onError(error.localizedMessage ?: "تعذر تحميل رسائل المجموعة."); return@addSnapshotListener }
+                val documents = snapshot?.documents.orEmpty()
+                onChange(documents.mapNotNull { doc -> doc.toObject(WisalMessage::class.java)?.copy(id = doc.id) })
+                documents.filter { doc ->
+                    doc.getString("senderId") != me &&
+                        !(doc.get("deliveredTo") as? List<*>)?.contains(me).orFalse()
+                }.forEach { doc ->
+                    doc.reference.update("deliveredTo", FieldValue.arrayUnion(me))
+                }
+            }
+        return { registration.remove() }
+    }
+
+    fun markRead(otherUid: String) {
+        val context = FirebaseApp.getInstance().applicationContext
+        if (!context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) return
+        val me = auth.currentUser?.uid ?: return
+        db.collection("chats").document(chatId(otherUid)).collection("messages")
+            .whereNotEqualTo("senderId", me).get().addOnSuccessListener { result ->
+                result.documents.forEach { doc ->
+                    doc.reference.update("readBy", FieldValue.arrayUnion(me))
+                }
+            }
+    }
+
+    fun markGroupRead(groupId: String) {
+        val context = FirebaseApp.getInstance().applicationContext
+        if (!context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) return
+        val me = auth.currentUser?.uid ?: return
+        db.collection("groups").document(groupId).collection("messages")
+            .whereNotEqualTo("senderId", me).get().addOnSuccessListener { result ->
+                result.documents.forEach { doc ->
+                    doc.reference.update("readBy", FieldValue.arrayUnion(me))
+                }
+            }
+    }
+
+    fun setTyping(otherUid: String, isTyping: Boolean) {
+        val me = auth.currentUser?.uid ?: return
+        db.collection("chats").document(chatId(otherUid)).collection("typing").document(me)
+            .set(mapOf("isTyping" to isTyping, "updatedAt" to FieldValue.serverTimestamp()))
+    }
+
+    fun observeTyping(otherUid: String, onChange: (Boolean) -> Unit): () -> Unit {
+        val other = otherUid
+        val me = auth.currentUser?.uid ?: return {}
+        val registration = db.collection("chats").document(chatId(otherUid)).collection("typing").document(other)
+            .addSnapshotListener { snapshot, error ->
+                if (error == null) onChange(snapshot?.getBoolean("isTyping") == true)
+            }
+        return { registration.remove() }
+    }
+
+    fun observeMyChatPreviews(onChange: (List<WisalChatPreview>) -> Unit, onError: (String) -> Unit): () -> Unit {
+        val me = auth.currentUser?.uid ?: return {}
+        val registration = db.collection("chats").whereArrayContains("members", me)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) { onError(error.localizedMessage ?: "تعذر تحميل المحادثات."); return@addSnapshotListener }
+                val previews = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    val members = doc.get("members") as? List<*> ?: return@mapNotNull null
+                    val other = members.filterIsInstance<String>().firstOrNull { it != me } ?: return@mapNotNull null
+                    val timestamp = doc.getTimestamp("updatedAt")?.toDate()?.time
+                        ?: doc.getLong("updatedAt") ?: 0L
+                    val time = if (timestamp > 0L) {
+                        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                            .format(java.util.Date(timestamp))
+                    } else ""
+                    WisalChatPreview(
+                        otherUid = other,
+                        lastMessage = doc.getString("lastMessage").orEmpty(),
+                        time = time,
+                        lastSenderId = doc.getString("lastSenderId").orEmpty(),
+                        updatedAtMillis = timestamp
+                    )
+                }.sortedByDescending { it.updatedAtMillis }
+                onChange(previews)
+            }
+        return { registration.remove() }
+    }
+
+    fun observeMyChats(onChange: (List<String>) -> Unit, onError: (String) -> Unit): () -> Unit =
+        observeMyChatPreviews({ previews -> onChange(previews.map { it.otherUid }) }, onError)
+
+    private fun Boolean?.orFalse() = this ?: false
+}
