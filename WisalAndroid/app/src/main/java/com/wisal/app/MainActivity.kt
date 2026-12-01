@@ -964,28 +964,129 @@ fun Bubble(text: String, mine: Boolean) {
 
 @Composable
 fun StatusPage() {
-    Column(Modifier.fillMaxSize().padding(18.dp)) {
-        Text("الحالات", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Text("شارك لحظاتك مع جهات اتصالك.", color = Muted)
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar("وص", 54)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text("حالتي", fontWeight = FontWeight.Bold, color = Ink)
-                Text("أضف تحديثاً جديداً", color = Muted, fontSize = 12.sp)
+    val context = LocalContext.current
+    val currentUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    var statuses by remember { mutableStateOf(emptyList<WisalStatus>()) }
+    var statusError by remember { mutableStateOf("") }
+    var statusFeedback by remember { mutableStateOf("") }
+    var uploading by remember { mutableStateOf(false) }
+
+    val publishStatus: (Uri?, String) -> Unit = { uri, fallbackMime ->
+        if (uri != null) {
+            uploading = true
+            statusFeedback = "جارٍ رفع الحالة…"
+            val mime = context.contentResolver.getType(uri) ?: fallbackMime
+            val fileName = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                ?: "wisal-status-${System.currentTimeMillis()}"
+            WisalMessaging.createStatus(uri, mime, fileName) { ok, problem ->
+                uploading = false
+                statusFeedback = if (ok) "تم نشر حالتك لمدة 24 ساعة." else (problem ?: "تعذر نشر الحالة.")
             }
         }
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        publishStatus(uri, "image/jpeg")
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        publishStatus(uri, "video/mp4")
+    }
+
+    DisposableEffect(Unit) {
+        val stop = WisalMessaging.observeStatuses(
+            onChange = { statuses = it },
+            onError = { statusError = it }
+        )
+        onDispose { stop() }
+    }
+
+    fun openStatus(status: WisalStatus) {
+        if (status.ownerUid != currentUid) {
+            WisalMessaging.markStatusViewed(status.id)
+        }
+        runCatching {
+            val mime = if (status.type == "video") "video/*" else "image/*"
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(status.mediaUrl), mime))
+        }.onFailure {
+            statusFeedback = "تعذر فتح الحالة. تحقق من اتصال الإنترنت أو وجود تطبيق لعرض الفيديو."
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
+        Text("الحالات", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text("انشر صورة أو فيديو يظهر لمدة 24 ساعة.", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = { imagePicker.launch("image/*") },
+                enabled = !uploading,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null)
+                Spacer(Modifier.width(5.dp))
+                Text("إضافة صورة")
+            }
+            OutlinedButton(
+                onClick = { videoPicker.launch("video/*") },
+                enabled = !uploading,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.VideoLibrary, contentDescription = null)
+                Spacer(Modifier.width(5.dp))
+                Text("إضافة فيديو")
+            }
+        }
+        if (uploading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = Navy2)
+        }
+        if (statusFeedback.isNotBlank()) {
+            Text(statusFeedback, color = if (statusFeedback.startsWith("تم")) Navy2 else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+        }
+        if (statusError.isNotBlank()) {
+            Text(statusError, color = Color(0xFFB3261E), fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+        }
         Spacer(Modifier.height(18.dp))
-        Text("آخر التحديثات", color = Gold, fontWeight = FontWeight.Bold)
+        Text("التحديثات الأخيرة", color = Navy2, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        people.take(3).forEach { person ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.background(Gold, CircleShape).padding(3.dp)) { AvatarFor(person.name, 48) }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(person.name, color = Ink, fontWeight = FontWeight.Bold)
-                    Text("تحديث حالة", color = Muted, fontSize = 12.sp)
+        if (statuses.isEmpty()) {
+            Text("لا توجد حالات منشورة حالياً. أضف أول صورة أو فيديو.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp))
+        } else {
+            LazyColumn {
+                items(statuses, key = { it.id }) { status ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { openStatus(status) }.padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(58.dp).background(Color(0xFFE5F3EA), CircleShape).padding(3.dp), contentAlignment = Alignment.Center) {
+                            if (status.type == "image") {
+                                AsyncImage(
+                                    model = status.mediaUrl,
+                                    contentDescription = "حالة صورة",
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(Icons.Default.PlayCircleFilled, contentDescription = "حالة فيديو", tint = Navy2, modifier = Modifier.size(34.dp))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (status.ownerUid == currentUid) "حالتي" else status.ownerName.ifBlank { "مستخدم وصال" },
+                                color = Ink, fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                (if (status.type == "video") "فيديو" else "صورة") + " · " +
+                                    android.text.format.DateFormat.format("HH:mm", status.createdAt),
+                                color = Muted, fontSize = 11.sp
+                            )
+                            if (status.ownerUid == currentUid) {
+                                Text("المشاهدات: ${status.viewCount}", color = Navy2, fontSize = 11.sp)
+                            }
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = "فتح الحالة", tint = Muted)
+                    }
+                    HorizontalDivider(color = Color(0xFFE9EEEB))
                 }
             }
         }
