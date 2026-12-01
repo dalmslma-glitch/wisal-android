@@ -86,7 +86,7 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                                     .border(3.dp, Color.White, RoundedCornerShape(34.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("W", color = Color.White, fontSize = if (showForm) 55.sp else 72.sp, fontWeight = FontWeight.Black)
+                                Text("m", color = Color.White, fontSize = if (showForm) 57.sp else 74.sp, fontWeight = FontWeight.Black, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                             }
                             Spacer(Modifier.height(7.dp))
                             Text("WISAL", color = WisalDeepGreen, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
