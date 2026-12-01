@@ -39,6 +39,19 @@ data class WisalChatPreview(
     val updatedAtMillis: Long
 )
 
+data class WisalStatus(
+    val id: String = "",
+    val ownerUid: String = "",
+    val ownerName: String = "",
+    val ownerPhotoUrl: String = "",
+    val mediaUrl: String = "",
+    val fileName: String = "",
+    val type: String = "image",
+    val createdAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val viewCount: Int = 0
+)
+
 data class WisalMessage(
     val id: String = "",
     val senderId: String = "",
@@ -325,9 +338,10 @@ object WisalMessaging {
                         setRequestProperty("Authorization", "Bearer ${token.token}")
                         setRequestProperty("Content-Type", "application/json")
                     }
+                    val normalizedMime = mimeType.substringBefore(";").trim().lowercase().ifBlank { "application/octet-stream" }
                     val ticketBody = JSONObject()
                         .put("fileName", fileName)
-                        .put("mimeType", mimeType)
+                        .put("mimeType", normalizedMime)
                         .put("size", bytes.size)
                         .toString()
                     ticketConnection.outputStream.use { it.write(ticketBody.toByteArray(Charsets.UTF_8)) }
@@ -348,12 +362,14 @@ object WisalMessaging {
                         readTimeout = 60000
                         doOutput = true
                         setFixedLengthStreamingMode(bytes.size)
-                        setRequestProperty("Content-Type", mimeType)
+                        setRequestProperty("Content-Type", normalizedMime)
                     }
                     uploadConnection.outputStream.use { it.write(bytes) }
                     val uploadCode = uploadConnection.responseCode
+                    val uploadError = if (uploadCode in 200..299) "" else
+                        (uploadConnection.errorStream?.bufferedReader()?.use { it.readText() } ?: "")
                     uploadConnection.disconnect()
-                    if (uploadCode !in 200..299) throw Exception("فشل رفع الملف إلى Backblaze (HTTP $uploadCode).")
+                    if (uploadCode !in 200..299) throw Exception("فشل رفع الملف إلى Backblaze (HTTP $uploadCode). " + uploadError.take(180))
                     mainHandler.post { onResult(mediaUrl, null) }
                 } catch (error: Exception) {
                     mainHandler.post { onResult(null, error.localizedMessage ?: "تعذر رفع الملف.") }
@@ -362,6 +378,79 @@ object WisalMessaging {
         }.addOnFailureListener { error ->
             onResult(null, error.localizedMessage ?: "تعذر الحصول على رمز تسجيل الدخول.")
         }
+    }
+
+    fun createStatus(
+        uri: Uri,
+        mimeType: String,
+        fileName: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        val user = auth.currentUser ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val mime = mimeType.substringBefore(";").trim().lowercase()
+        val kind = when {
+            mime.startsWith("image/") -> "image"
+            mime.startsWith("video/") -> "video"
+            else -> { onResult(false, "اختر صورة أو فيديو لنشره كحالة."); return }
+        }
+        uploadToB2(uri, mime, fileName) { mediaUrl, problem ->
+            if (mediaUrl.isNullOrBlank()) {
+                onResult(false, problem ?: "تعذر رفع الحالة.")
+                return@uploadToB2
+            }
+            val now = System.currentTimeMillis()
+            db.collection("statuses").add(mapOf(
+                "ownerUid" to user.uid,
+                "ownerName" to (user.displayName ?: user.email ?: "مستخدم وصال"),
+                "ownerPhotoUrl" to (user.photoUrl?.toString() ?: ""),
+                "mediaUrl" to mediaUrl,
+                "fileName" to fileName.take(120),
+                "type" to kind,
+                "createdAt" to now,
+                "expiresAt" to now + 24L * 60L * 60L * 1000L
+            )).addOnSuccessListener { onResult(true, null) }
+                .addOnFailureListener { onResult(false, it.localizedMessage ?: "تم رفع الملف لكن تعذر نشر الحالة في وصال.") }
+        }
+    }
+
+    fun observeStatuses(
+        onChange: (List<WisalStatus>) -> Unit,
+        onError: (String) -> Unit
+    ): () -> Unit {
+        if (auth.currentUser == null) return {}
+        val registration = db.collection("statuses")
+            .whereGreaterThan("expiresAt", System.currentTimeMillis())
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    onError(error.localizedMessage ?: "تعذر تحميل الحالات.")
+                    return@addSnapshotListener
+                }
+                val active = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                    doc.toObject(WisalStatus::class.java)?.copy(id = doc.id)
+                }.sortedByDescending { it.createdAt }
+                onChange(active)
+                active.forEach { status ->
+                    db.collection("statuses").document(status.id).collection("views").get()
+                        .addOnSuccessListener { views ->
+                            onChange(active.map { if (it.id == status.id) it.copy(viewCount = views.size()) else it })
+                        }
+                }
+            }
+        return { registration.remove() }
+    }
+
+    fun markStatusViewed(statusId: String, onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val viewRef = db.collection("statuses").document(statusId).collection("views").document(me)
+        viewRef.get().addOnSuccessListener { existing ->
+            if (existing.exists()) {
+                onResult(true, null)
+            } else {
+                viewRef.set(mapOf("uid" to me, "viewedAt" to FieldValue.serverTimestamp()))
+                    .addOnSuccessListener { onResult(true, null) }
+                    .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر تسجيل مشاهدة الحالة.") }
+            }
+        }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر التحقق من مشاهدة الحالة.") }
     }
 
     fun sendImage(otherUid: String, uri: Uri, onError: (String) -> Unit = {}, onComplete: () -> Unit = {}) {
@@ -436,24 +525,33 @@ object WisalMessaging {
                 onResult(false, problem ?: "تعذر رفع الصورة.")
                 return@uploadToB2
             }
-            val profile = com.google.firebase.auth.UserProfileChangeRequest.Builder()
-                .setPhotoUri(Uri.parse(mediaUrl)).build()
-            user.updateProfile(profile).addOnSuccessListener {
-                val name = displayName.trim().ifBlank { user.displayName.orEmpty() }
-                val data = mapOf(
-                    "uid" to user.uid,
-                    "displayName" to name,
-                    "photoUrl" to mediaUrl,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                db.collection("users").document(user.uid)
-                    .set(data, com.google.firebase.firestore.SetOptions.merge())
-                    .continueWithTask { db.collection("publicProfiles").document(user.uid)
-                        .set(data, com.google.firebase.firestore.SetOptions.merge()) }
-                    .addOnSuccessListener { onResult(true, mediaUrl) }
-                    .addOnFailureListener { onResult(false, it.localizedMessage ?: "تم رفع الصورة لكن تعذر حفظ الملف العام.") }
+            val name = displayName.trim().ifBlank { user.displayName.orEmpty() }
+            val privateData = mapOf(
+                "uid" to user.uid,
+                "displayName" to name,
+                "photoUrl" to mediaUrl,
+                "phone" to (user.phoneNumber ?: ""),
+                "email" to (user.email ?: ""),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val publicData = mapOf(
+                "uid" to user.uid,
+                "displayName" to name,
+                "photoUrl" to mediaUrl,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val batch = db.batch()
+            batch.set(db.collection("users").document(user.uid), privateData, com.google.firebase.firestore.SetOptions.merge())
+            batch.set(db.collection("publicProfiles").document(user.uid), publicData, com.google.firebase.firestore.SetOptions.merge())
+            batch.commit().addOnSuccessListener {
+                val profile = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                    .setPhotoUri(Uri.parse(mediaUrl)).setDisplayName(name).build()
+                user.updateProfile(profile).addOnCompleteListener {
+                    // Firestore remains the source of the public profile; Auth refresh is best-effort.
+                    onResult(true, mediaUrl)
+                }
             }.addOnFailureListener {
-                onResult(false, it.localizedMessage ?: "تعذر تحديث صورة الحساب.")
+                onResult(false, it.localizedMessage ?: "تم رفع الصورة لكن تعذر حفظ بيانات الملف الشخصي.")
             }
         }
     }
