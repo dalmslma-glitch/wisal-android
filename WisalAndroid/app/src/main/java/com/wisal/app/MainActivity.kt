@@ -546,7 +546,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         }
         Column(Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp),
+            Modifier.fillMaxWidth().height(54.dp).background(Navy).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(modifier = Modifier.size(34.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
@@ -620,7 +620,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (sendError.isNotBlank()) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
         }
-        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Navy).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(36.dp), onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
             IconButton(modifier = Modifier.size(36.dp), onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
@@ -1204,7 +1204,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     }
     var emojiVisible by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().paint(painterResource(R.drawable.wisal_birds_wallpaper), contentScale = ContentScale.Crop).statusBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Color(0xFF075E54)).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Navy).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(38.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             Avatar("مج", 34)
             Spacer(Modifier.width(10.dp))
@@ -1266,7 +1266,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFB4AB), fontSize = 11.sp)
         if (emojiVisible) WisalEmojiPicker(onEmoji = { draft += it })
-        Row(Modifier.fillMaxWidth().background(Color(0xFF075E54)).navigationBarsPadding().padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Navy).navigationBarsPadding().padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(36.dp), onClick = { emojiVisible = !emojiVisible }) {
                 Icon(Icons.Default.EmojiEmotions, contentDescription = "إيموجي", tint = Gold)
             }
