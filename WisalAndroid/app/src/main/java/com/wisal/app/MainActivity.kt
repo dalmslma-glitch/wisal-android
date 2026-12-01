@@ -67,12 +67,12 @@ import com.google.firebase.messaging.FirebaseMessaging
 private val Navy = Color(0xFF056B3A)
 private val Navy2 = Color(0xFF078B48)
 private val Gold = Color(0xFF19B85A)
-private val Cream = Color(0xFFF6FBF7)
+private val Cream = Color.White
 private val Ink = Color(0xFF111B21)
 private val Muted = Color(0xFF667781)
 private val Panel = Color.White
 private val ChatWallpapers = listOf(
-    Color(0xFFF7F8F6), Color(0xFFF1F7F4), Color(0xFFFFF7F0),
+    Color.White, Color(0xFFF4FBF6), Color(0xFFFFFBF7),
     Color(0xFFF3F5FA), Color(0xFFFFF1F5), Color(0xFFF4F7FF),
     Color(0xFF071522), Color(0xFF11152A), Color(0xFFF3EBDD)
 )
@@ -200,11 +200,11 @@ fun WisalApp(onSignOut: () -> Unit) {
 @Composable
 fun Header(title: String, onSearchClick: () -> Unit, onMenuClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(Navy).padding(horizontal = 14.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().background(Navy).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("WISAL", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
         IconButton(onClick = onSearchClick) { Icon(Icons.Default.Search, null, tint = Color.White) }
