@@ -419,7 +419,7 @@ object WisalMessaging {
     ): () -> Unit {
         if (auth.currentUser == null) return {}
         val registration = db.collection("statuses")
-            .whereGreaterThan("expiresAt", System.currentTimeMillis())
+            .whereGreaterThan("expiresAt", System.currentTimeMillis() + 30_000L)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     onError(error.localizedMessage ?: "تعذر تحميل الحالات.")
