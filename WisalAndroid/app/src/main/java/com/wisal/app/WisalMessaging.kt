@@ -330,70 +330,31 @@ object WisalMessaging {
                     if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) {
                         throw Exception("حجم الملف يجب أن يكون بين 1 بايت و25 ميغابايت.")
                     }
-                    val ticketConnection = (URL("$MEDIA_WORKER_BASE_URL/v1/upload-ticket").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 20000
-                        readTimeout = 30000
-                        doOutput = true
-                        setRequestProperty("Authorization", "Bearer ${token.token}")
-                        setRequestProperty("Content-Type", "application/json")
-                    }
                     val normalizedMime = mimeType.substringBefore(";").trim().lowercase().ifBlank { "application/octet-stream" }
-                    val ticketBody = JSONObject()
-                        .put("fileName", fileName)
-                        .put("mimeType", normalizedMime)
-                        .put("size", bytes.size)
-                        .toString()
-                    ticketConnection.outputStream.use { it.write(ticketBody.toByteArray(Charsets.UTF_8)) }
-                    val ticketCode = ticketConnection.responseCode
-                    val ticketText = (if (ticketCode in 200..299) ticketConnection.inputStream else ticketConnection.errorStream)
-                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    ticketConnection.disconnect()
-                    if (ticketCode !in 200..299) {
-                        val reason = runCatching { JSONObject(ticketText).optString("error") }.getOrNull()
-                        throw Exception(reason?.takeIf { it.isNotBlank() } ?: "تعذر الحصول على رابط رفع مؤقت.")
-                    }
-                    val ticket = JSONObject(ticketText)
-                    val uploadUrl = ticket.getString("uploadUrl")
-                    val mediaUrl = ticket.getString("mediaUrl")
-                    val uploadConnection = (URL(uploadUrl).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "PUT"
+                    val uploadConnection = (URL("$MEDIA_WORKER_BASE_URL/v1/media-upload").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
                         connectTimeout = 30000
-                        readTimeout = 60000
+                        readTimeout = 90000
                         doOutput = true
                         setFixedLengthStreamingMode(bytes.size)
+                        setRequestProperty("Authorization", "Bearer ${token.token}")
                         setRequestProperty("Content-Type", normalizedMime)
+                        setRequestProperty("X-File-Name", fileName.take(120))
                     }
                     uploadConnection.outputStream.use { it.write(bytes) }
                     val uploadCode = uploadConnection.responseCode
-                    val uploadError = if (uploadCode in 200..299) "" else
-                        (uploadConnection.errorStream?.bufferedReader()?.use { it.readText() } ?: "")
+                    val uploadText = (if (uploadCode in 200..299) uploadConnection.inputStream else uploadConnection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
                     uploadConnection.disconnect()
                     if (uploadCode !in 200..299) {
-                        // Preserve the S3 error code without exposing signed URLs or credentials.
-                        val xmlCode = Regex("<Code>([^<]+)</Code>", RegexOption.IGNORE_CASE)
-                            .find(uploadError)?.groupValues?.getOrNull(1).orEmpty()
-                        val xmlMessage = Regex("<Message>([^<]+)</Message>", RegexOption.IGNORE_CASE)
-                            .find(uploadError)?.groupValues?.getOrNull(1).orEmpty()
-                            .replace(Regex("[\\r\\n\\t]+"), " ").take(160)
-                        val accessDenied = uploadError.contains("AccessDenied", ignoreCase = true) ||
-                            uploadError.contains("Unauthenticated requests", ignoreCase = true) ||
-                            xmlCode.equals("AccessDenied", ignoreCase = true)
-                        val safeError = when {
-                            uploadCode == 403 && accessDenied ->
-                                "رفض Backblaze رفع الصورة (403 AccessDenied). أنشئ Application Key للحاوية wisal-media-storage بصلاحية كتابة الملفات (writeFiles)، ثم حدّث B2_KEY_ID وB2_APPLICATION_KEY في Cloudflare بالقيمتين من المفتاح نفسه."
-                            uploadCode == 403 && xmlCode.equals("SignatureDoesNotMatch", ignoreCase = true) ->
-                                "توقيع رابط Backblaze غير مطابق (SignatureDoesNotMatch). تحقق من تطابق المفتاح والمنطقة us-east-005 وإعدادات Worker."
-                            uploadCode == 403 ->
-                                "رفض Backblaze طلب رفع الصورة (403" + (if (xmlCode.isNotBlank()) " $xmlCode" else "") + "). " + (if (xmlMessage.isNotBlank()) xmlMessage else "تحقق من صلاحيات المفتاح واسم الحاوية.")
-                            uploadCode == 413 ->
-                                "حجم الملف أكبر من الحد المسموح به (25 ميغابايت)."
-                            else ->
-                                "تعذر رفع الملف إلى التخزين (HTTP $uploadCode" + (if (xmlCode.isNotBlank()) " $xmlCode" else "") + "). $xmlMessage"
-                        }
-                        android.util.Log.e("WisalMessaging", "B2 upload failed: HTTP $uploadCode, S3 code=$xmlCode, message=$xmlMessage")
-                        throw Exception(safeError)
+                        val response = runCatching { JSONObject(uploadText) }.getOrNull()
+                        val reason = response?.optString("error")?.takeIf { it.isNotBlank() }
+                        val storageCode = response?.optString("storageCode").orEmpty()
+                        android.util.Log.e("WisalMessaging", "Media upload failed: HTTP $uploadCode, storageCode=$storageCode")
+                        throw Exception(reason ?: "تعذر رفع الملف إلى التخزين (HTTP $uploadCode).")
                     }
+                    val mediaUrl = JSONObject(uploadText).optString("mediaUrl")
+                    if (mediaUrl.isBlank()) throw Exception("تم رفع الملف لكن لم يصل رابط التخزين من الخادم.")
                     mainHandler.post { onResult(mediaUrl, null) }
                 } catch (error: Exception) {
                     mainHandler.post { onResult(null, error.localizedMessage ?: "تعذر رفع الملف.") }
