@@ -429,7 +429,8 @@ object WisalMessaging {
                     doc.toObject(WisalStatus::class.java)?.copy(id = doc.id)
                 }.sortedByDescending { it.createdAt }
                 onChange(active)
-                active.forEach { status ->
+                val myUid = auth.currentUser?.uid.orEmpty()
+                active.filter { it.ownerUid == myUid }.forEach { status ->
                     db.collection("statuses").document(status.id).collection("views").get()
                         .addOnSuccessListener { views ->
                             onChange(active.map { if (it.id == status.id) it.copy(viewCount = views.size()) else it })
