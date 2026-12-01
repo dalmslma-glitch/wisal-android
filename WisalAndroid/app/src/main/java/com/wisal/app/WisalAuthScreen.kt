@@ -27,6 +27,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.FirebaseNetworkException
 
 private val WisalGreen = Color(0xFF078B48)
 private val WisalDeepGreen = Color(0xFF056B3A)
@@ -141,7 +146,7 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                                                     val profile = com.google.firebase.auth.userProfileChangeRequest { this.displayName = displayName.trim() }
                                                     user.updateProfile(profile).addOnCompleteListener { onSignedIn() }
                                                 } else onSignedIn()
-                                            } else message = result.exception?.localizedMessage ?: "تعذر إكمال التسجيل. تحقق من البيانات."
+                                            } else message = wisalAuthError(result.exception, createAccount)
                                         }
                                     }
                                 },
@@ -162,7 +167,29 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                     Spacer(Modifier.height(14.dp))
                     Text("🌿  رسائلك وصورك ولحظاتك في مكان واحد  🌿", color = WisalDeepGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(6.dp))
-                    Text("التسجيل بالبريد الإلكتروني متاح مجاناً. تسجيل الهاتف سيُتاح عند توفير خدمة تحقق مناسبة.", color = WisalMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
+                    Surface(
+                        color = WisalMint,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text("☎", color = WisalGreen, fontSize = 16.sp)
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                "التسجيل برقم الهاتف سيتوفر قريباً",
+                                color = WisalDeepGreen,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    Text("يمكنك التسجيل الآن بالبريد الإلكتروني أو تسجيل الدخول إلى حسابك الحالي.", color = WisalMuted, fontSize = 11.sp, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(22.dp))
                     Text("ASTOH", color = WisalGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(18.dp))
@@ -183,3 +210,21 @@ private fun wisalAuthFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = Color.White,
     unfocusedContainerColor = Color.White
 )
+
+ 
+private fun wisalAuthError(error: Exception?, creating: Boolean): String {
+    return when (error) {
+        is FirebaseAuthUserCollisionException ->
+            "هذا البريد الإلكتروني مستخدم بالفعل. سجّل الدخول إلى حسابك بدلاً من إنشاء حساب جديد."
+        is FirebaseAuthWeakPasswordException ->
+            "كلمة المرور ضعيفة. استخدم 6 أحرف على الأقل."
+        is FirebaseAuthInvalidCredentialsException ->
+            "البريد الإلكتروني أو كلمة المرور غير صحيحة. تحقق من البيانات وحاول مجدداً."
+        is FirebaseAuthInvalidUserException ->
+            "لا يوجد حساب بهذا البريد. يمكنك إنشاء حساب جديد."
+        is FirebaseNetworkException ->
+            "تعذر الاتصال بالإنترنت. تحقق من اتصالك ثم حاول مرة أخرى."
+        else -> if (creating) "تعذر إنشاء الحساب حالياً. تحقق من البيانات وحاول مجدداً."
+                else "تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور."
+    }
+}
