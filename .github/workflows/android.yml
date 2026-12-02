@@ -1,4 +1,5 @@
 name: Build WISAL Android APK
+# Triggered for username-search release build
 
 on:
   workflow_dispatch:
