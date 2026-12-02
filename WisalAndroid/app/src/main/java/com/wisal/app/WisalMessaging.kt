@@ -27,7 +27,8 @@ data class WisalUser(
 data class WisalPublicProfile(
     val uid: String = "",
     val displayName: String = "",
-    val photoUrl: String = ""
+    val photoUrl: String = "",
+    val username: String = ""
 )
 
 data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val admins: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "", val updatedAt: Long = 0L)
@@ -134,6 +135,58 @@ object WisalMessaging {
         return MessageDigest.getInstance("SHA-256")
             .digest(ids.joinToString("_").toByteArray())
             .joinToString("") { "%02x".format(it) }
+    }
+
+    fun saveMyUsername(username: String, onResult: (Boolean, String?) -> Unit) {
+        val user = auth.currentUser ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val clean = username.trim().removePrefix("@").lowercase(java.util.Locale.ROOT)
+        if (!clean.matches(Regex("^[a-z0-9_]{3,20}$"))) {
+            onResult(false, "اسم المستخدم يجب أن يكون 3–20 حرفاً إنجليزياً أو رقماً أو _.")
+            return
+        }
+        val profileRef = db.collection("publicProfiles").document(user.uid)
+        val newNameRef = db.collection("usernames").document(clean)
+        db.runTransaction { transaction ->
+            val profile = transaction.get(profileRef)
+            val oldName = profile.getString("usernameLower").orEmpty()
+            val claimed = transaction.get(newNameRef)
+            val owner = claimed.getString("uid")
+            if (owner != null && owner != user.uid) {
+                throw IllegalStateException("اسم المستخدم مستخدم بالفعل. اختر اسماً آخر.")
+            }
+            if (oldName.isNotBlank() && oldName != clean) {
+                val oldRef = db.collection("usernames").document(oldName)
+                val oldClaim = transaction.get(oldRef)
+                if (oldClaim.getString("uid") == user.uid) transaction.delete(oldRef)
+            }
+            transaction.set(newNameRef, mapOf("uid" to user.uid))
+            transaction.set(profileRef, mapOf(
+                "uid" to user.uid,
+                "username" to clean,
+                "usernameLower" to clean,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ), com.google.firebase.firestore.SetOptions.merge())
+            null
+        }.addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { error ->
+                onResult(false, error.localizedMessage ?: "تعذر حفظ اسم المستخدم.")
+            }
+    }
+
+    fun searchByUsername(username: String, onResult: (List<WisalPublicProfile>, String?) -> Unit) {
+        val clean = username.trim().removePrefix("@").lowercase(java.util.Locale.ROOT)
+        if (!clean.matches(Regex("^[a-z0-9_]{3,20}$"))) {
+            onResult(emptyList(), "اكتب اسم المستخدم كاملاً، مثل @mahmoud.")
+            return
+        }
+        db.collection("publicProfiles").whereEqualTo("usernameLower", clean).limit(10).get()
+            .addOnSuccessListener { result ->
+                val myUid = auth.currentUser?.uid
+                val profiles = result.documents.filter { it.id != myUid }
+                    .mapNotNull { it.toObject(WisalPublicProfile::class.java)?.copy(uid = it.id) }
+                onResult(profiles, if (profiles.isEmpty()) "لم نعثر على هذا الاسم. تأكد من كتابته بشكل صحيح." else null)
+            }
+            .addOnFailureListener { onResult(emptyList(), it.localizedMessage ?: "تعذر البحث عن اسم المستخدم.") }
     }
 
     fun searchPublicProfiles(name: String, onResult: (List<WisalPublicProfile>, String?) -> Unit) {
