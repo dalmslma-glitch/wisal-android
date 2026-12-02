@@ -457,6 +457,47 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     val emojiPickerVisible = remember { mutableStateOf(false) }
     var showPersonProfile by remember { mutableStateOf(false) }
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+    var incomingCall by remember(person.uid) { mutableStateOf<WisalCall?>(null) }
+    var callError by remember { mutableStateOf("") }
+    var requestedCallType by remember { mutableStateOf("audio") }
+    val launchJitsiCall: (String, String) -> Unit = { room, type ->
+        try {
+            val options = JitsiMeetConferenceOptions.Builder()
+                .setServerURL(URL("https://meet.jit.si"))
+                .setRoom(room)
+                .setAudioOnly(type == "audio")
+                .setAudioMuted(false)
+                .setVideoMuted(type == "audio")
+                .setFeatureFlag("welcomepage.enabled", false)
+                .setConfigOverride("requireDisplayName", true)
+                .build()
+            JitsiMeetActivity.launch(context, options)
+        } catch (error: Exception) {
+            callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
+        }
+    }
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val required = if (requestedCallType == "audio") listOf(Manifest.permission.RECORD_AUDIO)
+            else listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        if (required.all { grants[it] == true }) {
+            val target = person.uid
+            if (target != null) {
+                WisalCalls.create(target, requestedCallType) { call, problem ->
+                    if (call != null) launchJitsiCall(call.room, call.type)
+                    else callError = problem ?: "تعذر بدء المكالمة."
+                }
+            } else callError = "لا يمكن الاتصال بحساب المعاينة."
+        } else callError = "يلزم السماح للميكروفون والكاميرا لإجراء المكالمة."
+    }
+    DisposableEffect(person.uid, myUid) {
+        val registration = WisalCalls.observeIncoming(
+            onCall = { call -> if (call?.callerUid != myUid) incomingCall = call },
+            onError = { callError = it }
+        )
+        onDispose { registration?.remove() }
+    }
     val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null && person.uid != null) {
             val photoFile = File(context.cacheDir, "wisal-camera-${System.currentTimeMillis()}.jpg")
@@ -561,9 +602,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 )
             }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showPersonProfile = true }) { Icon(Icons.Default.Info, "الملف الشخصي", tint = Gold, modifier = Modifier.size(18.dp)) }
-            IconButton(modifier = Modifier.size(34.dp), onClick = { sendError = "المكالمات الصوتية ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "audio"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }, enabled = person.uid != null) { Icon(Icons.Default.Call, "مكالمة صوتية", tint = Color.White, modifier = Modifier.size(19.dp)) }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold, modifier = Modifier.size(18.dp)) }
-            IconButton(modifier = Modifier.size(34.dp), onClick = { sendError = "مكالمات الفيديو ستضاف بعد إعداد خدمة الاتصال." }) { Icon(Icons.Default.Videocam, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "video"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)) }, enabled = person.uid != null) { Icon(Icons.Default.Videocam, "مكالمة فيديو", tint = Color.White, modifier = Modifier.size(19.dp)) }
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -617,6 +658,28 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     Spacer(Modifier.height(7.dp))
                 }
             }
+        }
+        if (callError.isNotBlank()) {
+            Text(callError, color = Color(0xFFD32F2F), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 5.dp))
+        }
+        incomingCall?.let { call ->
+            AlertDialog(
+                onDismissRequest = { WisalCalls.updateStatus(call.id, "rejected"); incomingCall = null },
+                title = { Text(if (call.type == "video") "مكالمة فيديو واردة" else "مكالمة صوتية واردة") },
+                text = { Text("لديك اتصال وارد عبر وصال.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        WisalCalls.updateStatus(call.id, "accepted") { ok, problem ->
+                            if (ok) launchJitsiCall(call.room, call.type)
+                            else callError = problem ?: "تعذر قبول المكالمة."
+                        }
+                        incomingCall = null
+                    }) { Text("قبول") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { WisalCalls.updateStatus(call.id, "rejected"); incomingCall = null }) { Text("رفض") }
+                }
+            )
         }
         if (sendError.isNotBlank()) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
