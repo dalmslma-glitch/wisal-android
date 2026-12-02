@@ -182,8 +182,9 @@ fun WisalApp(onSignOut: () -> Unit) {
                     }
                 ) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
-                        Header(tab, onSearchClick = { tab = "الدردشات" }, onMenuClick = { showSettings = true })
+                        Header(tab, onSearchClick = { tab = "البحث عن مستخدم" }, onMenuClick = { showSettings = true })
                         when (tab) {
+                            "البحث عن مستخدم" -> SearchUsersPage(onOpen = { selected = it })
                             "الدردشات" -> Chats { selected = it }
                             "الحالات" -> StatusPage()
                             "المجموعات" -> GroupsPage(onOpen = { selectedGroup = it })
@@ -1855,14 +1856,81 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
 }
 
 @Composable
+fun SearchUsersPage(onOpen: (Person) -> Unit) {
+    var username by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf(emptyList<WisalPublicProfile>()) }
+    var searching by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("ابحث عن أصدقائك باستخدام اسم المستخدم الفريد مثل @mahmoud.") }
+    Column(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
+        Text("العثور على مستخدم", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text("اكتب اسم المستخدم الذي يبدأ بـ @ أو بدونه.", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = username, onValueChange = { username = it.take(21) },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("اسم المستخدم") }, placeholder = { Text("@mahmoud") },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Navy2) }
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = {
+                searching = true
+                results = emptyList()
+                WisalMessaging.searchByUsername(username) { found, problem ->
+                    results = found
+                    searching = false
+                    feedback = problem.orEmpty()
+                }
+            },
+            enabled = !searching && username.trim().removePrefix("@").length >= 3,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Gold)
+        ) {
+            if (searching) CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+            else Text("بحث", color = Color.Black)
+        }
+        if (feedback.isNotBlank()) Text(feedback, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+        LazyColumn {
+            items(results, key = { it.uid }) { profile ->
+                val name = profile.displayName.ifBlank { "مستخدم وصال" }
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        WisalMessaging.ensureChat(profile.uid, onReady = {
+                            onOpen(Person(name, "ابدأ المحادثة الآن", "", name.take(2), uid = profile.uid, photoUrl = profile.photoUrl))
+                        }, onError = { feedback = it })
+                    }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AvatarFor(name, 48, profile.photoUrl)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(name, color = Ink, fontWeight = FontWeight.SemiBold)
+                        Text("@${profile.username}", color = Navy2, fontSize = 12.sp)
+                    }
+                    Text("مراسلة", color = Navy2, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                HorizontalDivider(color = Color(0xFFE9EEEB))
+            }
+        }
+    }
+}
+
+@Composable
 fun ProfilePage() {
     val user = FirebaseAuth.getInstance().currentUser
     val context = LocalContext.current
     var displayName by remember(user?.uid) { mutableStateOf(user?.displayName.orEmpty()) }
+    var username by remember(user?.uid) { mutableStateOf("") }
     var photoUrl by remember(user?.uid) { mutableStateOf(user?.photoUrl?.toString().orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var photoSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
+    LaunchedEffect(user?.uid) {
+        if (user != null) {
+            com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("publicProfiles").document(user.uid).get()
+                .addOnSuccessListener { username = it.getString("username").orEmpty() }
+        }
+    }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             photoSaving = true
@@ -1901,6 +1969,25 @@ fun ProfilePage() {
             label = { Text("اسم الملف الشخصي") },
             placeholder = { Text("اكتب اسمك") }
         )
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = username, onValueChange = { username = it.removePrefix("@").take(20).lowercase(); feedback = "" },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("اسم المستخدم الفريد") }, placeholder = { Text("@mahmoud") },
+            supportingText = { Text("3–20 حرفاً إنجليزياً أو رقماً أو _، ويجب ألا يكون مستخدماً.") }
+        )
+        Button(
+            onClick = {
+                saving = true
+                WisalMessaging.saveMyUsername(username) { ok, problem ->
+                    saving = false
+                    feedback = if (ok) "تم حفظ اسم المستخدم @$username." else (problem ?: "تعذر حفظ اسم المستخدم.")
+                }
+            },
+            enabled = !saving && username.matches(Regex("^[a-z0-9_]{3,20}$")),
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Navy2)
+        ) { Text("حفظ اسم المستخدم", color = Color.White) }
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
