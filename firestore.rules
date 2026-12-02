@@ -161,6 +161,31 @@ service cloud.firestore {
     }
 
 
+
+    match /calls/{callId} {
+      allow create: if signedIn()
+        && request.resource.data.callerUid == request.auth.uid
+        && request.resource.data.receiverUid is string
+        && request.resource.data.receiverUid != request.auth.uid
+        && request.resource.data.room is string
+        && request.resource.data.room.size() >= 20
+        && request.resource.data.type in ['audio', 'video']
+        && request.resource.data.status == 'ringing'
+        && request.resource.data.createdAt is int
+        && request.resource.data.keys().hasOnly([
+          'id', 'callerUid', 'receiverUid', 'room', 'type', 'status', 'createdAt'
+        ]);
+      allow read: if signedIn()
+        && (resource.data.callerUid == request.auth.uid
+          || resource.data.receiverUid == request.auth.uid);
+      allow update: if signedIn()
+        && (resource.data.callerUid == request.auth.uid
+          || resource.data.receiverUid == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['accepted', 'rejected', 'ended', 'missed'];
+      allow delete: if false;
+    }
+
     match /statuses/{statusId} {
       allow read: if signedIn() && resource.data.expiresAt is int
         && resource.data.expiresAt > request.time.toMillis();
