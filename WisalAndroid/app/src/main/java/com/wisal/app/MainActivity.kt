@@ -123,8 +123,96 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (signedIn) WisalApp(onSignOut = { FirebaseAuth.getInstance().signOut(); signedIn = false }) else WisalAuthScreen(onSignedIn = { signedIn = true })
+            if (signedIn) {
+                IncomingCallHost()
+                WisalApp(onSignOut = { FirebaseAuth.getInstance().signOut(); signedIn = false })
+            } else WisalAuthScreen(onSignedIn = { signedIn = true })
         }
+    }
+}
+
+@Composable
+private fun IncomingCallHost() {
+    val context = LocalContext.current
+    val myUid = FirebaseAuth.getInstance().currentUser?.uid
+    var incoming by remember(myUid) { mutableStateOf<WisalCall?>(null) }
+    var pendingAccept by remember { mutableStateOf<WisalCall?>(null) }
+    var callError by remember { mutableStateOf("") }
+    val launchCall: (WisalCall) -> Unit = { call ->
+        try {
+            val options = JitsiMeetConferenceOptions.Builder()
+                .setServerURL(URL("https://meet.jit.si"))
+                .setRoom(call.room)
+                .setAudioOnly(call.type == "audio")
+                .setAudioMuted(false)
+                .setVideoMuted(call.type == "audio")
+                .setFeatureFlag("welcomepage.enabled", false)
+                .setConfigOverride("requireDisplayName", true)
+                .build()
+            JitsiMeetActivity.launch(context, options)
+        } catch (error: Exception) {
+            callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
+        }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val call = pendingAccept
+        val required = if (call?.type == "video") listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            else listOf(Manifest.permission.RECORD_AUDIO)
+        if (call != null && required.all { grants[it] == true }) {
+            WisalCalls.updateStatus(call.id, "accepted") { ok, problem ->
+                if (ok) launchCall(call) else callError = problem ?: "تعذر قبول المكالمة."
+            }
+        } else if (call != null) {
+            WisalCalls.updateStatus(call.id, "rejected")
+            callError = "يلزم السماح للميكروفون والكاميرا لقبول المكالمة."
+        }
+        pendingAccept = null
+    }
+    DisposableEffect(myUid) {
+        if (myUid == null) {
+            onDispose { }
+        } else {
+            val registration = WisalCalls.observeIncoming(
+                onCall = { call -> incoming = call },
+                onError = { callError = it }
+            )
+            onDispose { registration?.remove() }
+        }
+    }
+    incoming?.let { call ->
+        AlertDialog(
+            onDismissRequest = { WisalCalls.updateStatus(call.id, "rejected"); incoming = null },
+            title = { Text(if (call.type == "video") "مكالمة فيديو واردة" else "مكالمة صوتية واردة") },
+            text = { Text("لديك اتصال وارد عبر وصال.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    incoming = null
+                    pendingAccept = call
+                    val required = if (call.type == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                        else arrayOf(Manifest.permission.RECORD_AUDIO)
+                    val missing = required.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+                    if (missing.isEmpty()) {
+                        WisalCalls.updateStatus(call.id, "accepted") { ok, problem ->
+                            if (ok) launchCall(call) else callError = problem ?: "تعذر قبول المكالمة."
+                        }
+                        pendingAccept = null
+                    } else permissionLauncher.launch(missing.toTypedArray())
+                }) { Text("قبول") }
+            },
+            dismissButton = {
+                TextButton(onClick = { WisalCalls.updateStatus(call.id, "rejected"); incoming = null }) { Text("رفض") }
+            }
+        )
+    }
+    if (callError.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = { callError = "" },
+            title = { Text("وصال") },
+            text = { Text(callError) },
+            confirmButton = { TextButton(onClick = { callError = "" }) { Text("حسناً") } }
+        )
     }
 }
 
@@ -492,13 +580,6 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             } else callError = "لا يمكن الاتصال بحساب المعاينة."
         } else callError = "يلزم السماح للميكروفون والكاميرا لإجراء المكالمة."
     }
-    DisposableEffect(person.uid, myUid) {
-        val registration = WisalCalls.observeIncoming(
-            onCall = { call -> if (call?.callerUid != myUid) incomingCall = call },
-            onError = { callError = it }
-        )
-        onDispose { registration?.remove() }
-    }
     val cameraPicker = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null && person.uid != null) {
             val photoFile = File(context.cacheDir, "wisal-camera-${System.currentTimeMillis()}.jpg")
@@ -662,25 +743,6 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         }
         if (callError.isNotBlank()) {
             Text(callError, color = Color(0xFFD32F2F), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 5.dp))
-        }
-        incomingCall?.let { call ->
-            AlertDialog(
-                onDismissRequest = { WisalCalls.updateStatus(call.id, "rejected"); incomingCall = null },
-                title = { Text(if (call.type == "video") "مكالمة فيديو واردة" else "مكالمة صوتية واردة") },
-                text = { Text("لديك اتصال وارد عبر وصال.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        WisalCalls.updateStatus(call.id, "accepted") { ok, problem ->
-                            if (ok) launchJitsiCall(call.room, call.type)
-                            else callError = problem ?: "تعذر قبول المكالمة."
-                        }
-                        incomingCall = null
-                    }) { Text("قبول") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { WisalCalls.updateStatus(call.id, "rejected"); incomingCall = null }) { Text("رفض") }
-                }
-            )
         }
         if (sendError.isNotBlank()) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
