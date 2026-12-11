@@ -15,9 +15,15 @@ import com.google.firebase.messaging.RemoteMessage
 
 class WisalMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
+        getSharedPreferences("wisal_push", Context.MODE_PRIVATE).edit().putString("fcm_token", token).apply()
+        saveTokenForCurrentUser(token)
+    }
+
+    private fun saveTokenForCurrentUser(token: String) {
         val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: return
         com.google.firebase.firestore.FirebaseFirestore.getInstance()
-            .collection("users").document(uid).set(mapOf("fcmToken" to token), com.google.firebase.firestore.SetOptions.merge())
+            .collection("users").document(uid)
+            .set(mapOf("uid" to uid, "fcmToken" to token), com.google.firebase.firestore.SetOptions.merge())
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
