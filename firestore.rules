@@ -25,7 +25,7 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && username.size() >= 3
         && username.size() <= 20
-        && username.matches('^[a-z0-9_]+
+        && username.matches('[a-z0-9_]{3,20}');
       allow delete: if signedIn()
         && resource.data.uid == request.auth.uid;
     }
