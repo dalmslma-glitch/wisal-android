@@ -4,6 +4,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import java.util.UUID
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 
 data class WisalCall(
     val id: String = "",
@@ -35,8 +38,47 @@ object WisalCalls {
             createdAt = System.currentTimeMillis()
         )
         db.collection("calls").document(id).set(call)
-            .addOnSuccessListener { callback(call, null) }
+            .addOnSuccessListener {
+                sendIncomingCallPush(id)
+                callback(call, null)
+            }
             .addOnFailureListener { callback(null, it.localizedMessage ?: "تعذر إرسال دعوة المكالمة.") }
+    }
+
+    private fun sendIncomingCallPush(callId: String) {
+        val user = auth.currentUser ?: return
+        user.getIdToken(false).addOnSuccessListener { tokenResult ->
+            val idToken = tokenResult.token ?: return@addOnSuccessListener
+            Thread {
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = (URL("https://wisal-android.dalmslma.workers.dev/v1/calls/notify")
+                        .openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 15000
+                        doOutput = true
+                        setRequestProperty("Authorization", "Bearer $idToken")
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    connection.outputStream.use { it.write(JSONObject().put("callId", callId).toString().toByteArray(Charsets.UTF_8)) }
+                    val statusCode = connection.responseCode
+                    val response = (if (statusCode in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (statusCode !in 200..299) {
+                        android.util.Log.w("WISAL_CALL_PUSH", "Push request failed ($statusCode): $response")
+                    } else {
+                        android.util.Log.i("WISAL_CALL_PUSH", "Incoming call push accepted by server.")
+                    }
+                } catch (error: Exception) {
+                    android.util.Log.e("WISAL_CALL_PUSH", "Unable to send call push request.", error)
+                } finally {
+                    connection?.disconnect()
+                }
+            }.start()
+        }.addOnFailureListener {
+            android.util.Log.e("WISAL_CALL_PUSH", "Unable to obtain Firebase ID token.", it)
+        }
     }
 
     fun observeIncoming(onCall: (WisalCall?) -> Unit, onError: (String) -> Unit): ListenerRegistration? {
