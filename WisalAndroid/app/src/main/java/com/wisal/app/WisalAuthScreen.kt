@@ -117,7 +117,7 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                         Spacer(Modifier.height(15.dp))
                         Text("أو", color = WisalMuted, fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
-                        Surface(color = Color.White, shape = RoundedCornerShape(24.dp), shadowElevation = 3.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp)) {
+                        Surface(color = Color.White, shape = RoundedCornerShape(24.dp), shadowElevation = 3.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp).clickable { showForm = true; createAccount = false; message = "" }) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                 Icon(Icons.Default.Email, null, tint = WisalGreen)
                                 Spacer(Modifier.width(8.dp))
