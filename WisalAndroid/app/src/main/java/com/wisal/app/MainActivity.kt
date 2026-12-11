@@ -535,7 +535,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     onChange = { cloudMessages = it },
                     onError = { sendError = it }
                 )
-                WisalMessaging.markRead(otherUid)
+                if (context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) WisalMessaging.markRead(otherUid)
             }, onError = { sendError = it })
             onDispose {
                 stopMessages?.invoke()
@@ -553,10 +553,10 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 firstMessageSnapshot = false
             } else {
                 val addedIncoming = cloudMessages.any { it.id !in knownMessageIds && it.senderId != myUid }
-                if (addedIncoming) WisalMessaging.playMessageTone()
+                if (addedIncoming && context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) WisalMessaging.playMessageTone()
                 knownMessageIds = currentIds
             }
-            WisalMessaging.markRead(person.uid!!)
+            if (context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) WisalMessaging.markRead(person.uid!!)
         }
     }
 
@@ -721,7 +721,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage, onClick = {
                     val outgoing = message.trim()
                     if (person.uid != null) {
-                        WisalMessaging.sendText(person.uid, outgoing, onError = { sendError = it }, onSent = { WisalMessaging.playMessageTone() })
+                        WisalMessaging.sendText(person.uid, outgoing, onError = { sendError = it }, onSent = { if (context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) WisalMessaging.playMessageTone() })
                     } else sent = sent + outgoing
                     message = ""
                 }) {
