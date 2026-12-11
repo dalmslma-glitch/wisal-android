@@ -78,7 +78,7 @@ async function firestoreAccessToken(env) {
   const header = base64urlText(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claim = base64urlText(JSON.stringify({
     iss: account.client_email,
-    scope: "https://www.googleapis.com/auth/datastore",
+    scope: "https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging",
     aud: "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600
@@ -183,6 +183,63 @@ export default {
         const result = await emailVerificationRequest(env, "verify", body.email, body.code);
         return json(result);
       }
+      if (request.method === "POST" && url.pathname === "/v1/calls/notify") {
+        const claims = await verifyFirebaseToken(request);
+        const body = await request.json();
+        const callId = String(body.callId || "");
+        if (!/^[a-f0-9]{32}$/.test(callId)) return json({ error: "معرّف المكالمة غير صالح." }, 400);
+
+        const callDoc = await firestoreRequest(env, "calls/" + callId);
+        const fields = callDoc?.fields || {};
+        const callerUid = fields.callerUid?.stringValue || "";
+        const receiverUid = fields.receiverUid?.stringValue || "";
+        const callType = fields.type?.stringValue || "audio";
+        const status = fields.status?.stringValue || "";
+        if (!callDoc || callerUid !== claims.sub || status !== "ringing" ||
+            !receiverUid || receiverUid === callerUid || !["audio", "video"].includes(callType)) {
+          return json({ error: "دعوة المكالمة غير صالحة أو لا تملك صلاحية إرسالها." }, 403);
+        }
+
+        const receiver = await firestoreRequest(env, "users/" + receiverUid);
+        const receiverToken = receiver?.fields?.fcmToken?.stringValue || "";
+        if (!receiverToken) return json({ error: "لم يسجل هاتف المستلم رمز الإشعارات بعد." }, 409);
+
+        const caller = await firestoreRequest(env, "publicProfiles/" + callerUid);
+        const callerName = caller?.fields?.displayName?.stringValue || "مستخدم وصال";
+        const title = callType === "video" ? "مكالمة فيديو واردة" : "مكالمة صوتية واردة";
+        const accessToken = await firestoreAccessToken(env);
+        const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + PROJECT_ID + "/messages:send", {
+          method: "POST",
+          headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+          body: JSON.stringify({
+            message: {
+              token: receiverToken,
+              notification: { title, body: "يتصل بك " + callerName },
+              data: {
+                type: "incoming_call",
+                callId,
+                callerUid,
+                room: fields.room?.stringValue || "",
+                callType,
+                title,
+                body: "يتصل بك " + callerName
+              },
+              android: {
+                priority: "HIGH",
+                ttl: "120s",
+                notification: { channel_id: "wisal_calls", sound: "default", visibility: "PUBLIC" }
+              }
+            }
+          })
+        });
+        const result = await sent.json().catch(() => ({}));
+        if (!sent.ok) {
+          const detail = String(result?.error?.message || "رفض FCM إرسال الإشعار.").slice(0, 240);
+          return json({ error: detail, fcmStatus: sent.status }, 502);
+        }
+        return json({ status: "sent", messageId: result.name || "" });
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/contacts/register") {
         const claims = await verifyFirebaseToken(request);
         const phone = String(claims.phone_number || "");
