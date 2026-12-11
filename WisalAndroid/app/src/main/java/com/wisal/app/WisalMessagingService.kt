@@ -21,21 +21,33 @@ class WisalMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        val title = message.notification?.title ?: message.data["title"] ?: "رسالة جديدة"
-        val body = message.notification?.body ?: message.data["body"] ?: "لديك رسالة جديدة في وصال"
-        showNotification(title, body)
+        val isCall = message.data["type"] == "incoming_call"
+        val title = message.notification?.title ?: message.data["title"]
+            ?: if (isCall) "مكالمة واردة في وصال" else "رسالة جديدة"
+        val body = message.notification?.body ?: message.data["body"]
+            ?: if (isCall) "اضغط لفتح وصال والرد على المكالمة." else "لديك رسالة جديدة في وصال"
+        showNotification(title, body, isCall)
     }
 
-    private fun showNotification(title: String, body: String) {
-        val channelId = "wisal_messages"
+    private fun showNotification(title: String, body: String, isCall: Boolean) {
+        val channelId = if (isCall) "wisal_calls" else "wisal_messages"
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val audio = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
-            val channel = NotificationChannel(channelId, "رسائل وصال", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "تنبيهات الرسائل الجديدة"
+            val sound = RingtoneManager.getDefaultUri(
+                if (isCall) RingtoneManager.TYPE_RINGTONE else RingtoneManager.TYPE_NOTIFICATION
+            )
+            val audio = AudioAttributes.Builder()
+                .setUsage(if (isCall) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_NOTIFICATION)
+                .build()
+            val channel = NotificationChannel(
+                channelId,
+                if (isCall) "مكالمات وصال" else "رسائل وصال",
+                if (isCall) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = if (isCall) "تنبيهات المكالمات الواردة" else "تنبيهات الرسائل الجديدة"
                 setSound(sound, audio)
                 enableVibration(true)
+                if (isCall) vibrationPattern = longArrayOf(0, 700, 350, 700, 350, 1000)
             }
             manager.createNotificationChannel(channel)
         }
@@ -45,11 +57,15 @@ class WisalMessagingService : FirebaseMessagingService() {
         )
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_wisal)
+            .setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(isCall)
+            .setTimeoutAfter(if (isCall) 120_000L else 0L)
             .setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true).setContentIntent(openApp)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+            .setPriority(if (isCall) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setSound(RingtoneManager.getDefaultUri(if (isCall) RingtoneManager.TYPE_RINGTONE else RingtoneManager.TYPE_NOTIFICATION))
             .build()
         try { NotificationManagerCompat.from(this).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification) }
         catch (_: SecurityException) { }
