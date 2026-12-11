@@ -23,7 +23,13 @@ service cloud.firestore {
       allow create, update: if signedIn()
         && request.resource.data.keys().hasOnly(['uid'])
         && request.resource.data.uid == request.auth.uid
-        && username.matches('^[a-z0-9_]{3,20}
+        && username.size() >= 3
+        && username.size() <= 20
+        && username.matches('^[a-z0-9_]+');
+      allow delete: if signedIn()
+        && resource.data.uid == request.auth.uid;
+    }
+
 
     match /users/{userId} {
       allow read: if signedIn() && request.auth.uid == userId;
