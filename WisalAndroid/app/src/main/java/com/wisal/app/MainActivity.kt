@@ -106,6 +106,16 @@ class MainActivity : ComponentActivity() {
             var signedIn by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser != null) }
             LaunchedEffect(signedIn) {
                 if (signedIn) {
+                    val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+                    if (currentUid != null) {
+                        com.google.firebase.messaging.FirebaseMessaging.getInstance().token
+                            .addOnSuccessListener { token ->
+                                com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                                    .collection("users").document(currentUid)
+                                    .set(mapOf("uid" to currentUid, "fcmToken" to token),
+                                        com.google.firebase.firestore.SetOptions.merge())
+                            }
+                    }
                     WisalMessaging.saveMyProfile(onResult = { success, error ->
                         val message = if (success) {
                             "تم حفظ حسابك في وصال بنجاح."
