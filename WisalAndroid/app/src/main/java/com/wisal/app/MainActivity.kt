@@ -1362,11 +1362,11 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             firstGroupSnapshot = false
         } else {
             if (messages.any { it.id !in knownGroupMessageIds && it.senderId != uid }) {
-                WisalMessaging.playMessageTone()
+                if (context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) WisalMessaging.playMessageTone()
             }
             knownGroupMessageIds = currentIds
         }
-        WisalMessaging.markGroupRead(group.id)
+        if (context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) WisalMessaging.markGroupRead(group.id)
     }
     var emojiVisible by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().paint(painterResource(R.drawable.wisal_birds_wallpaper), contentScale = ContentScale.Crop).statusBarsPadding().imePadding()) {
@@ -1456,7 +1456,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             } else {
                 IconButton(modifier = Modifier.size(42.dp), onClick = {
                     val outgoing = draft
-                    WisalMessaging.sendGroupText(group.id, outgoing, onError = { error = it }, onSent = { WisalMessaging.playMessageTone() })
+                    WisalMessaging.sendGroupText(group.id, outgoing, onError = { error = it }, onSent = { if (context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) WisalMessaging.playMessageTone() })
                     draft = ""
                     emojiVisible = false
                 }) { Icon(Icons.Default.Send, null, tint = Gold, modifier = Modifier.size(25.dp)) }
