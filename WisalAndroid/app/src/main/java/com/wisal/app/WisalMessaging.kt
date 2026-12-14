@@ -118,17 +118,37 @@ object WisalMessaging {
             }
     }
 
+    private fun ensureChatDocument(
+        otherUid: String,
+        onReady: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
+        if (otherUid.isBlank() || otherUid == me) {
+            onError("لا يمكن بدء محادثة مع هذا الحساب.")
+            return
+        }
+        val chatRef = db.collection("chats").document(chatId(otherUid))
+        db.runTransaction { transaction ->
+            val existing = transaction.get(chatRef)
+            if (existing.exists()) {
+                val members = (existing.get("members") as? List<*>)?.filterIsInstance<String>().orEmpty()
+                if (members.size != 2 || members.toSet() != setOf(me, otherUid)) {
+                    throw IllegalStateException("بيانات أعضاء المحادثة غير صحيحة.")
+                }
+            } else {
+                transaction.set(chatRef, mapOf("members" to listOf(me, otherUid).sorted()))
+            }
+            null
+        }.addOnSuccessListener { onReady() }
+            .addOnFailureListener { onError(it.localizedMessage ?: "تعذر بدء المحادثة.") }
+    }
+
     fun ensureChat(
         otherUid: String,
         onReady: () -> Unit = {},
         onError: (String) -> Unit = {}
-    ) {
-        val me = auth.currentUser?.uid ?: run { onError("سجّل الدخول أولاً."); return }
-        db.collection("chats").document(chatId(otherUid))
-            .set(mapOf("members" to listOf(me, otherUid)), com.google.firebase.firestore.SetOptions.merge())
-            .addOnSuccessListener { onReady() }
-            .addOnFailureListener { onError(it.localizedMessage ?: "تعذر بدء المحادثة.") }
-    }
+    ) = ensureChatDocument(otherUid, onReady, onError)
 
     fun chatId(otherUid: String): String {
         val ids = listOf(auth.currentUser?.uid ?: "unknown", otherUid).sorted()
@@ -244,21 +264,18 @@ object WisalMessaging {
             "deliveredTo" to emptyList<String>(),
             "readBy" to listOf(me)
         )
-        chat.set(mapOf(
-            "members" to listOf(me, otherUid)
-        ), com.google.firebase.firestore.SetOptions.merge())
-            .addOnSuccessListener {
-                chat.collection("messages").add(message)
-                    .addOnSuccessListener {
-                        onSent()
-                        chat.update(mapOf(
-                            "lastMessage" to clean,
-                            "lastSenderId" to me,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )).addOnFailureListener { onError(it.localizedMessage ?: "تم إرسال الرسالة لكن تعذر تحديث معاينة المحادثة.") }
-                    }
-                    .addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال الرسالة.") }
-            }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.") }
+        ensureChatDocument(otherUid, onReady = {
+            chat.collection("messages").add(message)
+                .addOnSuccessListener {
+                    onSent()
+                    chat.update(mapOf(
+                        "lastMessage" to clean,
+                        "lastSenderId" to me,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )).addOnFailureListener { onError(it.localizedMessage ?: "تم إرسال الرسالة لكن تعذر تحديث معاينة المحادثة.") }
+                }
+                .addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال الرسالة.") }
+        }, onError = onError)
     }
 
     fun submitSupportReport(category: String, message: String, onResult: (Boolean, String?) -> Unit) {
@@ -520,10 +537,7 @@ object WisalMessaging {
             "audio" -> "🎵 مقطع صوتي"
             else -> "📎 $fileName"
         }
-        chat.set(
-            mapOf("members" to listOf(me, otherUid)),
-            com.google.firebase.firestore.SetOptions.merge()
-        ).addOnSuccessListener {
+        ensureChatDocument(otherUid, onReady = {
             uploadToB2(uri, mimeType, safeName) { mediaUrl, problem ->
                 if (mediaUrl == null) {
                     onError(problem ?: "تعذر رفع المرفق.")
@@ -544,10 +558,10 @@ object WisalMessaging {
                 }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال المرفق.") }
                     .addOnCompleteListener { onComplete() }
             }
-        }.addOnFailureListener {
-            onError(it.localizedMessage ?: "تعذر إنشاء المحادثة.")
+        }, onError = {
+            onError(it)
             onComplete()
-        }
+        })
     }
 
 
