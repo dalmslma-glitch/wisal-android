@@ -1818,12 +1818,12 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     var reportSending by remember { mutableStateOf(false) }
     var reportFeedback by remember { mutableStateOf("") }
     val options = listOf(
-        "الحساب" to "رقم الهاتف ومعرّف حسابك",
-        "الخصوصية" to "معلومات حول حماية حسابك",
-        "المحادثات" to "الرسائل والوسائط والخلفيات",
-        "الإشعارات" to "تنبيهات وصال وأذون الهاتف",
-        "المساعدة" to "طريقة استخدام وصال والأسئلة الشائعة",
-        "الإبلاغ عن مشكلة" to "أرسل بلاغاً إلى فريق وصال"
+        Triple("الحساب", "إعدادات الأمان ومعلومات الحساب", Icons.Default.Key),
+        Triple("الخصوصية", "التحكم في ظهورك وإيصالات القراءة", Icons.Default.Lock),
+        Triple("المحادثات", "النسخ الاحتياطي والخلفيات والرسائل", Icons.Default.Chat),
+        Triple("الإشعارات", "أصوات الرسائل والتنبيهات", Icons.Default.Notifications),
+        Triple("المساعدة", "مركز المساعدة والتواصل معنا", Icons.Default.Help),
+        Triple("الإبلاغ عن مشكلة", "أخبرنا عن مشكلة تواجهك", Icons.Default.BugReport)
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1831,18 +1831,43 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (section.isBlank()) {
-                    Text(account?.phoneNumber ?: account?.email ?: "حساب وصال", color = Ink, fontWeight = FontWeight.SemiBold)
-                    Text("معرّف الحساب: ${account?.uid?.take(12) ?: "غير متاح"}…", color = Muted, fontSize = 11.sp)
-                    HorizontalDivider(color = Color(0xFFE6E9EB))
-                    options.forEach { (name, subtitle) ->
-                        TextButton(onClick = { section = name }, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text(name, color = Ink, fontWeight = FontWeight.SemiBold)
-                                Text(subtitle, color = Muted, fontSize = 11.sp)
+                    Row(
+                        Modifier.fillMaxWidth().background(Color(0xFFF0F8F3), RoundedCornerShape(16.dp)).padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(54.dp).background(Color(0xFFD8F0E1), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Navy2, modifier = Modifier.size(30.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(account?.displayName?.takeIf { it.isNotBlank() } ?: "حساب وصال", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text(account?.email ?: account?.phoneNumber ?: "ملفك الشخصي", color = Muted, fontSize = 12.sp)
+                            Text("معرّف: ${account?.uid?.take(10) ?: "غير متاح"}…", color = Muted, fontSize = 10.sp)
+                        }
+                        Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = Muted)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    options.forEach { (name, subtitle, icon) ->
+                        TextButton(
+                            onClick = { section = name },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(42.dp).background(Color(0xFFF0F8F3), CircleShape), contentAlignment = Alignment.Center) {
+                                    Icon(icon, contentDescription = null, tint = Navy2)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(name, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(subtitle, color = Muted, fontSize = 11.sp)
+                                }
+                                Icon(Icons.Default.ChevronLeft, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
                             }
                         }
+                        HorizontalDivider(color = Color(0xFFF0F2F1))
                     }
-                    Text("ASTOH  •  WISAL", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("ASTOH  •  WISAL", color = Navy2, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
                 } else {
                     when (section) {
                         "الحساب" -> {
