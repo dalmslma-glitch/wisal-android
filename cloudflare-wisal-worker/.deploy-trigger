@@ -1,1 +1,2 @@
 WISAL Cloudflare Worker deployment trigger.
+Git-connected deployment check: use feature/wisal-whatsapp-refresh and cloudflare-wisal-worker.
