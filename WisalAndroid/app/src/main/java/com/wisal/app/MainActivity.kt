@@ -13,7 +13,10 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.widget.Toast
+import android.widget.VideoView
 import android.os.Build
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import java.net.URL
 import org.jitsi.meet.sdk.JitsiMeetActivity
 import org.jitsi.meet.sdk.JitsiMeetConferenceOptions
@@ -1188,6 +1191,7 @@ fun StatusPage() {
     var statusError by remember { mutableStateOf("") }
     var statusFeedback by remember { mutableStateOf("") }
     var uploading by remember { mutableStateOf(false) }
+    var selectedStatus by remember { mutableStateOf<WisalStatus?>(null) }
 
     val publishStatus: (Uri?, String) -> Unit = { uri, fallbackMime ->
         if (uri != null) {
@@ -1220,14 +1224,11 @@ fun StatusPage() {
 
     fun openStatus(status: WisalStatus) {
         if (status.ownerUid != currentUid) {
-            WisalMessaging.markStatusViewed(status.id)
+            WisalMessaging.markStatusViewed(status.id) { ok, problem ->
+                if (!ok) statusFeedback = problem ?: "تعذر تسجيل مشاهدة الحالة."
+            }
         }
-        runCatching {
-            val mime = if (status.type == "video") "video/*" else "image/*"
-            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(status.mediaUrl), mime))
-        }.onFailure {
-            statusFeedback = "تعذر فتح الحالة. تحقق من اتصال الإنترنت أو وجود تطبيق لعرض الفيديو."
-        }
+        selectedStatus = status
     }
 
     Column(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
@@ -1306,6 +1307,70 @@ fun StatusPage() {
                     }
                     HorizontalDivider(color = Color(0xFFE9EEEB))
                 }
+            }
+        }
+    }
+    selectedStatus?.let { status ->
+        WisalStatusViewer(status = status, onDismiss = { selectedStatus = null })
+    }
+}
+
+@Composable
+fun WisalStatusViewer(status: WisalStatus, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(min = 360.dp, max = 640.dp)
+                .background(Color.Black, RoundedCornerShape(18.dp))
+                .padding(10.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (status.ownerName.isBlank()) "مستخدم وصال" else status.ownerName,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        android.text.format.DateFormat.format("dd/MM · HH:mm", status.createdAt).toString(),
+                        color = Color.LightGray,
+                        fontSize = 11.sp
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "إغلاق الحالة", tint = Color.White)
+                }
+            }
+            Box(
+                Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (status.type == "video") {
+                    AndroidView(
+                        factory = { viewContext ->
+                            VideoView(viewContext).apply {
+                                setBackgroundColor(android.graphics.Color.BLACK)
+                                setVideoURI(Uri.parse(status.mediaUrl))
+                                setOnPreparedListener { player ->
+                                    player.isLooping = true
+                                    start()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                        onRelease = { view -> runCatching { view.stopPlayback() } }
+                    )
+                } else {
+                    AsyncImage(
+                        model = status.mediaUrl,
+                        contentDescription = "حالة",
+                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
+            if (status.ownerUid == FirebaseAuth.getInstance().currentUser?.uid) {
+                Text("المشاهدات: " + status.viewCount, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
