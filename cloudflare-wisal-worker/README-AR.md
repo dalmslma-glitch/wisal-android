@@ -6,11 +6,16 @@
 - Bucket: `wisal-media-storage`
 - Region: `us-east-005`
 - Endpoint: `https://s3.us-east-005.backblazeb2.com`
-- أنشئ Application Key محدوداً بهذا الـBucket، بصلاحيات قراءة وكتابة الملفات فقط.
+- أنشئ **Standard Application Key** جديداً ومحدداً بالحاوية `wisal-media-storage`، مع الصلاحيتين:
+  - `writeFiles`: مطلوبة لرفع الصور والفيديو والصوت.
+  - `readFiles`: مطلوبة لعرض الملفات بعد رفعها.
+- اسمح ببادئة الملفات `chat-media/` إذا وضعت قيداً للبادئة؛ لا تستخدم بادئة مختلفة.
+- لا تكفي صلاحيات `listBuckets` أو `listFiles` أو `deleteFiles) وحدها للرفع. لا يحتاج العامل إلى `deleteFiles` في مسار رفع/عرض الوسائط الحالي.
+- استخدم مفتاحاً عادياً مقيداً بالحاوية، ولا تستخدم المفتاح الرئيسي للحساب.
 
 ## إعداد Cloudflare Worker
 1. أنشئ حساب Cloudflare المجاني، ثم افتح Workers & Pages.
-2. أنشئ Worker باسم `wisal-media-worker`.
+2. اسم العامل في ملف `wrangler.toml` هو `wisal-android`؛ حافظ على هذا الاسم عند النشر ولا تنشئ خدمة ثانية باسم مختلف.
 3. من إعدادات Worker أضف Secrets التالية (لا تضعها في GitHub ولا ترسلها لأحد):
    - `B2_KEY_ID`: Key ID من Backblaze.
    - `B2_APPLICATION_KEY`: المفتاح السري.
@@ -18,7 +23,11 @@
 4. من جهازك، داخل هذا المجلد نفّذ:
    `npm install`
    ثم `npm run deploy`.
-5. عنوان الخدمة سيكون مثل `https://wisal-media-worker.<your-subdomain>.workers.dev`.
+5. يكون عنوان الخدمة `https://wisal-android.<your-subdomain>.workers.dev`، ويجب أن يطابق العنوان الموجود في Android.
+
+## فحص الصحة
+- المسار `GET /health` يؤكد أن Worker يستجيب فقط؛ لا يختبر مفاتيح B2 ولا صلاحية `writeFiles` ولا صلاحية حساب خدمة Firebase.
+- لا تعتبر نتيجة `{"status":"ok"}` دليلاً على أن رفع الوسائط أو إشعارات FCM تعمل.
 
 ## نقاط الأمان والحدود
 - يقبل الخادم فقط Firebase ID Tokens التابعة لمشروع `wisal-f7bb5`.
