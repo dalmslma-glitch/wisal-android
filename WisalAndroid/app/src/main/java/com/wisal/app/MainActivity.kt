@@ -279,6 +279,7 @@ fun WisalApp(
     var selectedGroup by remember { mutableStateOf<WisalGroup?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     LaunchedEffect(notificationTarget) {
         val target = notificationTarget ?: return@LaunchedEffect
         val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
