@@ -807,9 +807,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 )
             }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showPersonProfile = true }) { Icon(Icons.Default.Info, "الملف الشخصي", tint = Gold, modifier = Modifier.size(18.dp)) }
-            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "audio"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }, enabled = person.uid != null) { Icon(Icons.Default.Call, "مكالمة صوتية", tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "audio"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }, enabled = person.uid != null && !otherBlocked) { Icon(Icons.Default.Call, "مكالمة صوتية", tint = Color.White, modifier = Modifier.size(19.dp)) }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold, modifier = Modifier.size(18.dp)) }
-            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "video"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)) }, enabled = person.uid != null) { Icon(Icons.Default.Videocam, "مكالمة فيديو", tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "video"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)) }, enabled = person.uid != null && !otherBlocked) { Icon(Icons.Default.Videocam, "مكالمة فيديو", tint = Color.White, modifier = Modifier.size(19.dp)) }
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
