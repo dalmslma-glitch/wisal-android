@@ -30,6 +30,11 @@ data class WisalPublicProfile(
     val photoUrl: String = "",
     val username: String = ""
 )
+data class WisalBlockedUser(
+    val uid: String = "",
+    val displayName: String = "",
+    val photoUrl: String = ""
+)
 
 data class WisalGroup(val id: String = "", val name: String = "", val createdBy: String = "", val members: List<String> = emptyList(), val admins: List<String> = emptyList(), val createdAt: Long = 0L, val lastMessage: String = "", val updatedAt: Long = 0L)
 data class WisalChatPreview(
@@ -791,6 +796,74 @@ object WisalMessaging {
         }
     }
 
+
+    fun blockUser(
+        otherUid: String,
+        displayName: String,
+        photoUrl: String = "",
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        if (otherUid.isBlank() || otherUid == me) {
+            onResult(false, "لا يمكنك حظر هذا الحساب.")
+            return
+        }
+        db.collection("users").document(me).collection("blockedUsers").document(otherUid)
+            .set(mapOf(
+                "uid" to otherUid,
+                "displayName" to displayName.trim().take(40),
+                "photoUrl" to photoUrl.take(1000),
+                "blockedAt" to FieldValue.serverTimestamp()
+            ))
+            .addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر حظر المستخدم. تحقق من نشر قواعد الخصوصية المحدّثة.") }
+    }
+
+    fun unblockUser(otherUid: String, onResult: (Boolean, String?) -> Unit = { _, _ -> }) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        if (otherUid.isBlank() || otherUid == me) {
+            onResult(false, "الحساب المطلوب غير صالح.")
+            return
+        }
+        db.collection("users").document(me).collection("blockedUsers").document(otherUid)
+            .delete()
+            .addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر إلغاء الحظر.") }
+    }
+
+    fun observeBlockedUsers(
+        onChange: (List<WisalBlockedUser>) -> Unit,
+        onError: (String) -> Unit
+    ): () -> Unit {
+        val me = auth.currentUser?.uid ?: return {}
+        val registration = db.collection("users").document(me).collection("blockedUsers")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    onError(error.localizedMessage ?: "تعذر تحميل قائمة المستخدمين المحظورين.")
+                    return@addSnapshotListener
+                }
+                onChange(snapshot?.documents.orEmpty().map { doc ->
+                    WisalBlockedUser(
+                        uid = doc.id,
+                        displayName = doc.getString("displayName").orEmpty(),
+                        photoUrl = doc.getString("photoUrl").orEmpty()
+                    )
+                }.sortedBy { it.displayName.lowercase() })
+            }
+        return { registration.remove() }
+    }
+
+    fun observeBlockStatus(otherUid: String, onChange: (Boolean) -> Unit, onError: (String) -> Unit = {}): () -> Unit {
+        val me = auth.currentUser?.uid ?: return {}
+        if (otherUid.isBlank() || otherUid == me) return {}
+        val registration = db.collection("users").document(me).collection("blockedUsers")
+            .document(otherUid)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) onError(error.localizedMessage ?: "تعذر التحقق من حالة الحظر.")
+                else onChange(snapshot?.exists() == true)
+            }
+        return { registration.remove() }
+    }
 
     fun createGroup(name: String, onResult: (WisalGroup?, String?) -> Unit) {
         val me = auth.currentUser?.uid ?: run { onResult(null, "سجّل الدخول أولاً."); return }
