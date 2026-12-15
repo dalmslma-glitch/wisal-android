@@ -347,6 +347,14 @@ object WisalMessaging {
                             break
                         }
                         val response = JSONObject(body)
+                        val failedCount = response.optInt("failed", 0)
+                        val sentCount = response.optInt("sent", 0)
+                        if (failedCount > 0 || (response.optInt("recipients", 0) > 0 && sentCount == 0)) {
+                            android.util.Log.w(
+                                "WISAL_GROUP_PUSH",
+                                "Group push page processed: sent=$sentCount failed=$failedCount"
+                            )
+                        }
                         if (response.isNull("nextOffset")) break
                         val nextOffset = response.optInt("nextOffset", -1)
                         if (nextOffset <= offset) {
