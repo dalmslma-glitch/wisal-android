@@ -732,7 +732,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                                 Icon(Icons.Default.MoreVert, contentDescription = "إجراءات الرسالة", tint = Muted, modifier = Modifier.size(17.dp))
                                             }
                                             DropdownMenu(expanded = itemActionsExpanded, onDismissRequest = { itemActionsExpanded = false }) {
-                                                if (item.type == "text" && item.mediaUrl.isBlank()) {
+                                                if (item.type == "text" && item.mediaUrl.isBlank() && item.createdAt > 0L && System.currentTimeMillis() - item.createdAt <= 900_000L) {
                                                     DropdownMenuItem(
                                                         text = { Text("تعديل") },
                                                         onClick = { itemActionsExpanded = false; editDraft = item.text; messageToEdit = item }
@@ -1664,7 +1664,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                                             Icon(Icons.Default.MoreVert, contentDescription = "إجراءات الرسالة", tint = Muted, modifier = Modifier.size(17.dp))
                                         }
                                         DropdownMenu(expanded = groupItemActionsExpanded, onDismissRequest = { groupItemActionsExpanded = false }) {
-                                            if (msg.type == "text" && msg.mediaUrl.isBlank()) {
+                                            if (msg.type == "text" && msg.mediaUrl.isBlank() && msg.createdAt > 0L && System.currentTimeMillis() - msg.createdAt <= 900_000L) {
                                                 DropdownMenuItem(
                                                     text = { Text("تعديل") },
                                                     onClick = { groupItemActionsExpanded = false; groupEditDraft = msg.text; groupMessageToEdit = msg }
