@@ -1385,31 +1385,63 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
     }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-    val startGroupCall: (Boolean) -> Unit = { audioOnly ->
-        if (!startingGroupCall) {
-            startingGroupCall = true
-            groupCallError = ""
-            WisalMessaging.getOrCreateGroupCallRoom(group.id) { room, problem ->
-                startingGroupCall = false
-                if (room == null) {
-                    groupCallError = problem ?: "تعذر بدء المكالمة الجماعية."
-                } else {
-                    try {
-                        val options = JitsiMeetConferenceOptions.Builder()
-                            .setServerURL(URL("https://meet.jit.si"))
-                            .setRoom(room)
-                            .setAudioOnly(audioOnly)
-                            .setAudioMuted(false)
-                            .setVideoMuted(audioOnly)
-                            .setFeatureFlag("welcomepage.enabled", false)
-                            .setConfigOverride("requireDisplayName", true)
-                            .build()
-                        JitsiMeetActivity.launch(context, options)
-                    } catch (callError: Exception) {
-                        groupCallError = callError.localizedMessage ?: "تعذر فتح شاشة المكالمة."
-                    }
+    fun launchGroupCall(audioOnly: Boolean) {
+        if (startingGroupCall) return
+        startingGroupCall = true
+        groupCallError = ""
+        WisalMessaging.getOrCreateGroupCallRoom(group.id) { room, problem ->
+            startingGroupCall = false
+            if (room == null) {
+                groupCallError = problem ?: "تعذر بدء المكالمة الجماعية."
+            } else {
+                try {
+                    val options = JitsiMeetConferenceOptions.Builder()
+                        .setServerURL(URL("https://meet.jit.si"))
+                        .setRoom(room)
+                        .setAudioOnly(audioOnly)
+                        .setAudioMuted(false)
+                        .setVideoMuted(audioOnly)
+                        .setFeatureFlag("welcomepage.enabled", false)
+                        .setConfigOverride("requireDisplayName", true)
+                        .build()
+                    JitsiMeetActivity.launch(context, options)
+                } catch (callError: Exception) {
+                    groupCallError = callError.localizedMessage ?: "تعذر فتح شاشة المكالمة."
                 }
             }
+        }
+    }
+    var pendingGroupCallAudioOnly by remember(group.id) { mutableStateOf<Boolean?>(null) }
+    val groupCallPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val audioOnly = pendingGroupCallAudioOnly
+        if (audioOnly != null) {
+            val required = if (audioOnly) listOf(Manifest.permission.RECORD_AUDIO)
+                else listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            if (required.all { grants[it] == true }) {
+                launchGroupCall(audioOnly)
+            } else {
+                groupCallError = if (audioOnly) {
+                    "يلزم السماح للميكروفون لبدء المكالمة الجماعية."
+                } else {
+                    "يلزم السماح للميكروفون والكاميرا لبدء مكالمة الفيديو الجماعية."
+                }
+            }
+        }
+        pendingGroupCallAudioOnly = null
+    }
+    val startGroupCall: (Boolean) -> Unit = { audioOnly ->
+        val required = if (audioOnly) arrayOf(Manifest.permission.RECORD_AUDIO)
+            else arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        val missing = required.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            launchGroupCall(audioOnly)
+        } else {
+            pendingGroupCallAudioOnly = audioOnly
+            groupCallPermissionLauncher.launch(missing.toTypedArray())
         }
     }
     var liveGroup by remember(group.id) { mutableStateOf(group) }
