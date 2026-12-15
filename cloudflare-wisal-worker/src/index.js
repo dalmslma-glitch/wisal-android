@@ -3,6 +3,7 @@ import { AwsClient } from "aws4fetch";
 const PROJECT_ID = "wisal-f7bb5";
 const REGION = "us-east-005";
 const S3_ENDPOINT = "https://s3.us-east-005.backblazeb2.com";
+const SERVICE_NAME = "wisal-android";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["image/", "video/", "audio/"];
 const ALLOWED_EXACT = new Set([
@@ -206,7 +207,7 @@ export default {
       }});
     }
     try {
-      if (request.method === "GET" && url.pathname === "/health") return json({ status: "ok", service: "wisal-media-worker" });
+      if (request.method === "GET" && url.pathname === "/health") return json({ status: "ok", service: SERVICE_NAME, note: "worker_only" });
 
       if (request.method === "POST" && url.pathname === "/v1/email/send-code") {
         const body = await request.json();
@@ -501,7 +502,7 @@ export default {
               : code === "NoSuchBucket"
                 ? "اسم حاوية التخزين غير صحيح أو غير موجود."
                 : code === "AccessDenied"
-                  ? "رفض Backblaze صلاحية الكتابة لهذا الطلب."
+                  ? "رفض Backblaze الرفع. تحقق من صلاحية writeFiles للمفتاح، ومن تقييده بالحاوية wisal-media-storage وبادئة الملفات chat-media/."
                   : "رفض Backblaze تخزين الملف.";
           return json({
             error: hint,
