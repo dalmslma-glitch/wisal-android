@@ -1803,7 +1803,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
 
 @Composable
 fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit, onLeft: () -> Unit = {}) {
-    var profiles by remember(group.id) { mutableStateOf(emptyMap<String, WisalPublicProfile>())
+    var profiles by remember(group.id) { mutableStateOf(emptyMap<String, WisalPublicProfile>()) }
     val admins = remember(group.id) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(group.admins.ifEmpty { listOf(group.createdBy) }) } }
     var loading by remember(group.id) { mutableStateOf(true) }
     var adminFeedback by remember { mutableStateOf("") }
