@@ -359,9 +359,9 @@ export default {
         });
         if (!upstream.ok) {
           const xml = (await upstream.text()).slice(0, 500);
-          const code = /<Code>([^<]+)<\\/Code>/i.exec(xml)?.[1] || "StorageError";
-          const message = /<Message>([^<]+)<\\/Message>/i.exec(xml)?.[1] || "";
-          const requestId = /<RequestId>([^<]+)<\\/RequestId>/i.exec(xml)?.[1] || "";
+          const code = /<Code>([^<]+)<\/Code>/i.exec(xml)?.[1] || "StorageError";
+          const message = /<Message>([^<]+)<\/Message>/i.exec(xml)?.[1] || "";
+          const requestId = /<RequestId>([^<]+)<\/RequestId>/i.exec(xml)?.[1] || "";
           // Return only non-secret diagnostic fields; never include credentials or signed URLs.
           const hint = code === "SignatureDoesNotMatch"
             ? "رفض Backblaze توقيع طلب التخزين."
