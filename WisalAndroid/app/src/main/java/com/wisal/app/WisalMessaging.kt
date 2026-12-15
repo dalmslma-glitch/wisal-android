@@ -522,6 +522,8 @@ object WisalMessaging {
         onError: (String) -> Unit
     ): () -> Unit {
         if (auth.currentUser == null) return {}
+        val myUid = auth.currentUser?.uid.orEmpty()
+        val snapshotVersion = java.util.concurrent.atomic.AtomicLong(0L)
         val registration = db.collection("statuses")
             .whereGreaterThan("expiresAt", System.currentTimeMillis() + 30_000L)
             .addSnapshotListener { snapshot, error ->
@@ -529,16 +531,36 @@ object WisalMessaging {
                     onError(error.localizedMessage ?: "تعذر تحميل الحالات.")
                     return@addSnapshotListener
                 }
+                val version = snapshotVersion.incrementAndGet()
                 val active = snapshot?.documents.orEmpty().mapNotNull { doc ->
                     doc.toObject(WisalStatus::class.java)?.copy(id = doc.id)
                 }.sortedByDescending { it.createdAt }
+                val myStatuses = active.filter { it.ownerUid == myUid }
+                if (myStatuses.isEmpty()) {
+                    onChange(active)
+                    return@addSnapshotListener
+                }
+
+                // Publish the list immediately, then publish all view counts together.
+                // Updating one status at a time with the original list caused later
+                // callbacks to reset counts that had already been loaded for other statuses.
                 onChange(active)
-                val myUid = auth.currentUser?.uid.orEmpty()
-                active.filter { it.ownerUid == myUid }.forEach { status ->
+                val pending = java.util.concurrent.atomic.AtomicInteger(myStatuses.size)
+                val viewCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+                fun finishCountLoad() {
+                    if (pending.decrementAndGet() == 0 && snapshotVersion.get() == version) {
+                        onChange(active.map { status ->
+                            status.copy(viewCount = viewCounts[status.id] ?: status.viewCount)
+                        })
+                    }
+                }
+                myStatuses.forEach { status ->
                     db.collection("statuses").document(status.id).collection("views").get()
                         .addOnSuccessListener { views ->
-                            onChange(active.map { if (it.id == status.id) it.copy(viewCount = views.size()) else it })
+                            viewCounts[status.id] = views.size()
+                            finishCountLoad()
                         }
+                        .addOnFailureListener { finishCountLoad() }
                 }
             }
         return { registration.remove() }
