@@ -99,13 +99,16 @@ async function firestoreAccessToken(env) {
 }
 async function firestoreRequest(env, path, method = "GET", body = null) {
   const token = await firestoreAccessToken(env);
+  return firestoreRequestWithToken(token, path, method, body);
+}
+async function firestoreRequestWithToken(token, path, method = "GET", body = null) {
   const response = await fetch("https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents/" + path, {
     method,
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: body == null ? undefined : JSON.stringify(body)
   });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error("تعذر الوصول إلى فهرس جهات الاتصال في Firestore.");
+  if (!response.ok) throw new Error("تعذر الوصول إلى Firestore.");
   return response.status === 204 ? {} : await response.json();
 }
 function firestoreString(value) { return { stringValue: String(value) }; }
@@ -295,6 +298,85 @@ export default {
           return json({ error: detail, fcmStatus: sent.status }, 502);
         }
         return json({ status: "sent", messageId: result.name || "" });
+      }
+
+      if (request.method === "POST" && url.pathname === "/v1/groups/messages/notify") {
+        const claims = await verifyFirebaseToken(request);
+        const body = await request.json();
+        const groupId = String(body.groupId || "");
+        const messageId = String(body.messageId || "");
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(groupId) || !/^[A-Za-z0-9]{20}$/.test(messageId)) {
+          return json({ error: "بيانات إشعار المجموعة غير صالحة." }, 400);
+        }
+
+        // Use one service-account access token for this request, including all recipient lookups.
+        const accessToken = await firestoreAccessToken(env);
+        const groupDoc = await firestoreRequestWithToken(accessToken, "groups/" + groupId);
+        const groupFields = groupDoc?.fields || {};
+        const memberUids = (groupFields.members?.arrayValue?.values || [])
+          .map(item => item.stringValue)
+          .filter(Boolean);
+        if (!groupDoc || !memberUids.includes(claims.sub)) {
+          return json({ error: "أنت لست عضواً في هذه المجموعة." }, 403);
+        }
+
+        const messageDoc = await firestoreRequestWithToken(
+          accessToken, "groups/" + groupId + "/messages/" + messageId
+        );
+        if (!messageDoc || messageDoc.fields?.senderId?.stringValue !== claims.sub) {
+          return json({ error: "الرسالة غير موجودة أو لا تخص حسابك." }, 403);
+        }
+
+        const senderDoc = await firestoreRequestWithToken(accessToken, "publicProfiles/" + claims.sub);
+        const senderName = senderDoc?.fields?.displayName?.stringValue || "مستخدم وصال";
+        const groupName = groupFields.name?.stringValue || "مجموعة وصال";
+        const recipientUids = [...new Set(memberUids.filter(uid => uid !== claims.sub))].slice(0, 99);
+
+        const recipients = await Promise.all(recipientUids.map(async uid => {
+          const userDoc = await firestoreRequestWithToken(accessToken, "users/" + uid)
+            .catch(() => null);
+          return { uid, token: userDoc?.fields?.fcmToken?.stringValue || "" };
+        }));
+        const tokens = [...new Set(recipients.map(item => item.token).filter(Boolean))];
+        if (tokens.length === 0) {
+          return json({ status: "skipped", reason: "no_member_tokens", members: recipientUids.length }, 200);
+        }
+
+        const outcomes = await Promise.all(tokens.map(async token => {
+          const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + PROJECT_ID + "/messages:send", {
+            method: "POST",
+            headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+            body: JSON.stringify({
+              message: {
+                token,
+                notification: {
+                  title: senderName + " · " + groupName,
+                  body: "لديك رسالة جديدة في مجموعة وصال"
+                },
+                data: {
+                  type: "group_message",
+                  groupId,
+                  senderUid: claims.sub,
+                  title: senderName + " · " + groupName,
+                  body: "لديك رسالة جديدة في مجموعة وصال"
+                },
+                android: {
+                  priority: "HIGH",
+                  notification: { channel_id: "wisal_messages", sound: "default" }
+                }
+              }
+            })
+          });
+          const result = await sent.json().catch(() => ({}));
+          return { ok: sent.ok, status: sent.status, error: result?.error?.message || "" };
+        }));
+
+        const sentCount = outcomes.filter(item => item.ok).length;
+        const failedCount = outcomes.length - sentCount;
+        if (sentCount === 0 && failedCount > 0) {
+          return json({ error: "تعذر إرسال إشعارات أعضاء المجموعة.", fcmStatus: outcomes[0]?.status || 502 }, 502);
+        }
+        return json({ status: "sent", sent: sentCount, failed: failedCount, recipients: tokens.length });
       }
 
       if (request.method === "POST" && url.pathname === "/v1/contacts/register") {
