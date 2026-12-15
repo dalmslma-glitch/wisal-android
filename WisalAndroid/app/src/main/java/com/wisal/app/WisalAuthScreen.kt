@@ -182,11 +182,50 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                                                 busy = false
                                                 if (result.isSuccessful) {
                                                     val user = auth.currentUser
-                                                    if (createAccount && user != null) {
+                                                    if (user == null) {
+                                                        messageIsSuccess = false
+                                                        message = "تعذر قراءة بيانات الحساب بعد تسجيل الدخول. حاول مرة أخرى."
+                                                    } else if (createAccount) {
                                                         val profile = com.google.firebase.auth.userProfileChangeRequest { this.displayName = displayName.trim() }
-                                                        user.updateProfile(profile).addOnCompleteListener { onSignedIn() }
-                                                    } else onSignedIn()
-                                                } else message = wisalAuthError(result.exception, createAccount)
+                                                        user.updateProfile(profile).addOnCompleteListener { profileResult ->
+                                                            if (!profileResult.isSuccessful) {
+                                                                busy = false
+                                                                messageIsSuccess = false
+                                                                message = "تم إنشاء الحساب، لكن تعذر حفظ الاسم. حاول تسجيل الدخول مجدداً."
+                                                                auth.signOut()
+                                                            } else {
+                                                                user.sendEmailVerification().addOnCompleteListener { verificationResult ->
+                                                                    busy = false
+                                                                    auth.signOut()
+                                                                    messageIsSuccess = verificationResult.isSuccessful
+                                                                    message = if (verificationResult.isSuccessful) {
+                                                                        "تم إنشاء الحساب وإرسال رابط التحقق إلى بريدك. افتح الرابط ثم سجّل الدخول."
+                                                                    } else {
+                                                                        "تم إنشاء الحساب، لكن تعذر إرسال رسالة التحقق. سجّل الدخول لاحقاً لإعادة المحاولة."
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else if (!user.isEmailVerified) {
+                                                        user.sendEmailVerification().addOnCompleteListener { verificationResult ->
+                                                            busy = false
+                                                            auth.signOut()
+                                                            messageIsSuccess = verificationResult.isSuccessful
+                                                            message = if (verificationResult.isSuccessful) {
+                                                                "بريدك لم يُتحقق منه بعد. أرسلنا رابط التحقق مرة أخرى؛ افتحه ثم سجّل الدخول."
+                                                            } else {
+                                                                "يجب التحقق من بريدك قبل استخدام وصال، وتعذر إرسال الرابط الآن. حاول لاحقاً."
+                                                            }
+                                                        }
+                                                    } else {
+                                                        busy = false
+                                                        onSignedIn()
+                                                    }
+                                                } else {
+                                                    busy = false
+                                                    messageIsSuccess = false
+                                                    message = wisalAuthError(result.exception, createAccount)
+                                                }
                                             }
                                         }
                                     },
