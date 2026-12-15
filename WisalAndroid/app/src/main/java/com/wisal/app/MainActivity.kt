@@ -886,6 +886,14 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 }
             }
         }
+        if (otherBlocked) {
+            Text(
+                "لقد حظرت هذا المستخدم. أزل الحظر من إعدادات الخصوصية لتتمكن من إرسال الرسائل أو الاتصال.",
+                color = Color(0xFFB3261E),
+                fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
         if (callError.isNotBlank()) {
             Text(callError, color = Color(0xFFD32F2F), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 5.dp))
         }
@@ -897,13 +905,13 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             IconButton(modifier = Modifier.size(36.dp), onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
                 else showAttachmentOptions = true
-            }, enabled = !uploadingImage) {
+            }, enabled = !uploadingImage && !otherBlocked) {
                 if (uploadingImage) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Gold)
                 else Icon(Icons.Default.AttachFile, null, tint = Gold)
             }
             OutlinedTextField(
                 value = message, onValueChange = { message = it; sendError = "" },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp), placeholder = { Text("اكتب رسالة...", color = Muted, fontSize = 13.sp) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = !otherBlocked, placeholder = { Text("اكتب رسالة...", color = Muted, fontSize = 13.sp) },
                 shape = RoundedCornerShape(24.dp), singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Ink, unfocusedTextColor = Ink,
@@ -912,7 +920,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 )
             )
             if (message.isBlank()) {
-                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage, onClick = {
+                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage && !otherBlocked, onClick = {
                     if (isRecordingVoice) stopVoiceRecording()
                     else if (person.uid == null) sendError = "افتح محادثة حقيقية لتسجيل رسالة صوتية."
                     else voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -925,7 +933,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     )
                 }
             } else {
-                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage, onClick = {
+                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage && !otherBlocked, onClick = {
                     val outgoing = message.trim()
                     if (person.uid != null) {
                         WisalMessaging.sendText(person.uid, outgoing, onError = { sendError = it }, onSent = { if (context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) WisalMessaging.playMessageTone() })
@@ -1060,13 +1068,39 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 }
             )
         }
-        if (showPersonProfile) PersonProfileDialog(person, onDismiss = { showPersonProfile = false })
+        if (showPersonProfile) {
+            PersonProfileDialog(
+                person = person,
+                canBlock = person.uid != null && !otherBlocked,
+                onDismiss = { showPersonProfile = false },
+                onBlock = {
+                    val targetUid = person.uid
+                    if (targetUid != null) {
+                        WisalMessaging.blockUser(targetUid, person.name, person.photoUrl) { ok, problem ->
+                            if (ok) {
+                                otherBlocked = true
+                                showPersonProfile = false
+                                sendError = "تم حظر المستخدم. يمكنك إدارة الحظر من إعدادات الخصوصية."
+                            } else {
+                                sendError = problem ?: "تعذر حظر المستخدم."
+                            }
+                        }
+                    }
+                }
+            )
+        }
     }
 }
 
 
 @Composable
-fun PersonProfileDialog(person: Person, onDismiss: () -> Unit) {
+fun PersonProfileDialog(
+    person: Person,
+    onDismiss: () -> Unit,
+    canBlock: Boolean = false,
+    onBlock: () -> Unit = {}
+) {
+    var confirmBlock by remember(person.uid) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("الملف الشخصي", color = Ink, fontWeight = FontWeight.Bold) },
@@ -1076,11 +1110,32 @@ fun PersonProfileDialog(person: Person, onDismiss: () -> Unit) {
                 Text(person.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 if (person.phoneNumber.isNotBlank()) Text(person.phoneNumber, color = Navy2, fontSize = 14.sp)
                 else Text("رقم الهاتف غير متاح للعرض في هذا الملف حفاظاً على الخصوصية.", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                if (canBlock) {
+                    TextButton(onClick = { confirmBlock = true }) {
+                        Text("حظر هذا المستخدم", color = Color(0xFFB3261E))
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق", color = Navy2) } },
         containerColor = Color.White
     )
+    if (confirmBlock) {
+        AlertDialog(
+            onDismissRequest = { confirmBlock = false },
+            title = { Text("حظر المستخدم", color = Ink) },
+            text = { Text("لن تتمكن أنت وهذا المستخدم من بدء محادثة خاصة أو إرسال رسائل لبعضكما. يمكنك إلغاء الحظر لاحقاً من إعدادات الخصوصية.", color = Muted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBlock = false
+                    onBlock()
+                }) { Text("حظر", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBlock = false }) { Text("إلغاء", color = Muted) }
+            }
+        )
+    }
 }
 
 @Composable
