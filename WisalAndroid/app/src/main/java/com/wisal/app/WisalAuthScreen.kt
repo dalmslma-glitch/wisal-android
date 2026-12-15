@@ -58,6 +58,7 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var messageIsSuccess by remember { mutableStateOf(false) }
     var showForm by remember { mutableStateOf(false) }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = WisalGreen, background = Color.White, surface = Color.White, onSurface = WisalInk)) {
@@ -197,11 +198,38 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                                     if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                                     else Text(if (createAccount) "إنشاء الحساب" else "تسجيل الدخول", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                 }
-                                TextButton(onClick = { createAccount = !createAccount; message = "" }) {
+                                if (!createAccount) {
+                                    TextButton(
+                                        onClick = {
+                                            val cleanEmail = email.trim()
+                                            if (!cleanEmail.contains("@")) {
+                                                messageIsSuccess = false
+                                                message = "اكتب بريدك الإلكتروني أولاً لإرسال رابط إعادة التعيين."
+                                            } else {
+                                                busy = true
+                                                message = ""
+                                                auth.sendPasswordResetEmail(cleanEmail)
+                                                    .addOnCompleteListener { result ->
+                                                        busy = false
+                                                        messageIsSuccess = result.isSuccessful
+                                                        message = if (result.isSuccessful) {
+                                                            "إذا كان البريد مسجلاً، فسيصلك رابط إعادة تعيين كلمة المرور. تحقق أيضاً من مجلد الرسائل غير المرغوب فيها."
+                                                        } else {
+                                                            wisalAuthError(result.exception, false)
+                                                        }
+                                                    }
+                                            }
+                                        },
+                                        enabled = !busy && email.contains("@")
+                                    ) {
+                                        Text("نسيت كلمة المرور؟", color = WisalGreen, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                TextButton(onClick = { createAccount = !createAccount; message = ""; messageIsSuccess = false }) {
                                     Text(if (createAccount) "لديك حساب؟ تسجيل الدخول" else "ليس لديك حساب؟ إنشاء حساب", color = WisalGreen, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (message.isNotBlank()) {
-                                    Text(message, color = Color(0xFFB3261E), textAlign = TextAlign.Center, fontSize = 12.sp)
+                                    Text(message, color = if (messageIsSuccess) WisalDeepGreen else Color(0xFFB3261E), textAlign = TextAlign.Center, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { showForm = false; message = "" }) { Text("العودة إلى شاشة الترحيب", color = WisalMuted) }
                             }
