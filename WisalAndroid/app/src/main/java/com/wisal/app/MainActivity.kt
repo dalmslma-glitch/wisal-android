@@ -85,6 +85,12 @@ private val WallpaperNames = listOf("أبيض هادئ", "أخضر لطيف", "�
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "", val phoneNumber: String = "")
 data class PhoneContact(val name: String, val number: String)
+data class WisalNotificationTarget(
+    val type: String,
+    val chatId: String = "",
+    val groupId: String = "",
+    val senderUid: String = ""
+)
 private val people = listOf(
     Person("أحمد محمد", "السلام عليكم، كيف حالك؟", "٩:٤٢ م", "أم", 2),
     Person("سارة", "أرسلت صورة", "٨:١٥ م", "س"),
@@ -93,6 +99,33 @@ private val people = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private val pushNotificationTarget = mutableStateOf<WisalNotificationTarget?>(null)
+
+    private fun readNotificationTarget(source: Intent?): WisalNotificationTarget? {
+        val type = source?.getStringExtra("wisal_notification_type").orEmpty()
+        if (type == "chat_message") {
+            val senderUid = source?.getStringExtra("wisal_notification_sender_uid").orEmpty()
+            if (senderUid.isNotBlank()) {
+                return WisalNotificationTarget(
+                    type = type,
+                    chatId = source?.getStringExtra("wisal_notification_chat_id").orEmpty(),
+                    senderUid = senderUid
+                )
+            }
+        }
+        if (type == "group_message") {
+            val groupId = source?.getStringExtra("wisal_notification_group_id").orEmpty()
+            if (groupId.isNotBlank()) return WisalNotificationTarget(type = type, groupId = groupId)
+        }
+        return null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pushNotificationTarget.value = readNotificationTarget(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         WisalCalls.finishActiveCallOnReturn()
@@ -100,6 +133,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pushNotificationTarget.value = readNotificationTarget(intent)
         WindowCompat.setDecorFitsSystemWindows(window, true)
         // Keep Android system status/navigation bars visually separate from WISAL content.
         window.statusBarColor = android.graphics.Color.WHITE
@@ -137,7 +171,11 @@ class MainActivity : ComponentActivity() {
             }
             if (signedIn) {
                 IncomingCallHost()
-                WisalApp(onSignOut = { FirebaseAuth.getInstance().signOut(); signedIn = false })
+                WisalApp(
+                    onSignOut = { FirebaseAuth.getInstance().signOut(); signedIn = false },
+                    notificationTarget = pushNotificationTarget.value,
+                    onNotificationHandled = { pushNotificationTarget.value = null }
+                )
             } else WisalAuthScreen(onSignedIn = { signedIn = true })
         }
     }
@@ -231,12 +269,49 @@ private fun IncomingCallHost() {
 }
 
 @Composable
-fun WisalApp(onSignOut: () -> Unit) {
+fun WisalApp(
+    onSignOut: () -> Unit,
+    notificationTarget: WisalNotificationTarget? = null,
+    onNotificationHandled: () -> Unit = {}
+) {
     var tab by remember { mutableStateOf("الدردشات") }
     var selected by remember { mutableStateOf<Person?>(null) }
     var selectedGroup by remember { mutableStateOf<WisalGroup?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
+    LaunchedEffect(notificationTarget) {
+        val target = notificationTarget ?: return@LaunchedEffect
+        val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+        try {
+            when (target.type) {
+                "chat_message" -> {
+                    val snap = db.collection("publicProfiles").document(target.senderUid).get().await()
+                    val profile = snap.toObject(WisalPublicProfile::class.java)
+                    val name = profile?.displayName?.ifBlank { "مستخدم وصال" } ?: "مستخدم وصال"
+                    selected = Person(
+                        name, "لديك رسالة جديدة", "", name.take(2),
+                        uid = target.senderUid, photoUrl = profile?.photoUrl.orEmpty()
+                    )
+                    tab = "الدردشات"
+                }
+                "group_message" -> {
+                    val snap = db.collection("groups").document(target.groupId).get().await()
+                    val group = snap.toObject(WisalGroup::class.java)?.copy(id = target.groupId)
+                    val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+                    if (group != null && myUid in group.members) {
+                        selectedGroup = group
+                        tab = "المجموعات"
+                    } else {
+                        Toast.makeText(context, "لم تعد عضواً في هذه المجموعة.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            Toast.makeText(context, error.localizedMessage ?: "تعذر فتح المحادثة من الإشعار.", Toast.LENGTH_LONG).show()
+        } finally {
+            onNotificationHandled()
+        }
+    }
     LaunchedEffect(Unit) { delay(1600); showSplash = false }
     BackHandler(enabled = selected != null || selectedGroup != null || showSettings) {
         when {
