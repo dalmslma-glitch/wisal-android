@@ -1391,8 +1391,9 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var groupMessageActionBusy by remember { mutableStateOf(false) }
     var showInvite by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
-    var inviteUid by remember { mutableStateOf("") }
+    var inviteUsername by remember { mutableStateOf("") }
     var inviteMessage by remember { mutableStateOf("") }
+    var inviteBusy by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var uploadingAttachment by remember { mutableStateOf(false) }
     var groupVoiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
@@ -1705,18 +1706,38 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             title = { Text("إضافة عضو", color = Color.White) },
             text = {
                 Column {
-                    Text("أدخل معرّف حساب وصال (UID) للشخص الذي تريد إضافته.", color = Muted, fontSize = 12.sp)
-                    OutlinedTextField(value = inviteUid, onValueChange = { inviteUid = it.trim() }, label = { Text("معرّف الحساب") }, singleLine = true)
+                    Text("ابحث عن الشخص باسم المستخدم الفريد، مثل @mahmoud.", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = inviteUsername,
+                        onValueChange = { inviteUsername = it.take(21); inviteMessage = "" },
+                        label = { Text("اسم المستخدم") },
+                        placeholder = { Text("@mahmoud") },
+                        singleLine = true
+                    )
                     if (inviteMessage.isNotBlank()) Text(inviteMessage, color = Gold, fontSize = 12.sp)
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    WisalMessaging.addGroupMember(group.id, inviteUid) { ok, problem ->
-                        inviteMessage = if (ok) "تمت إضافة العضو." else (problem ?: "تعذرت الإضافة.")
-                        if (ok) inviteUid = ""
+                TextButton(
+                    enabled = !inviteBusy && inviteUsername.trim().removePrefix("@").length >= 3,
+                    onClick = {
+                        inviteBusy = true
+                        inviteMessage = "جارٍ البحث عن المستخدم…"
+                        WisalMessaging.searchByUsername(inviteUsername) { profiles, searchProblem ->
+                            val target = profiles.firstOrNull()
+                            if (target == null) {
+                                inviteBusy = false
+                                inviteMessage = searchProblem ?: "لم يتم العثور على المستخدم."
+                            } else {
+                                WisalMessaging.addGroupMember(group.id, target.uid) { ok, problem ->
+                                    inviteBusy = false
+                                    inviteMessage = if (ok) "تمت إضافة @${target.username} إلى المجموعة." else (problem ?: "تعذرت الإضافة.")
+                                    if (ok) inviteUsername = ""
+                                }
+                            }
+                        }
                     }
-                }) { Text("إضافة", color = Gold) }
+                ) { Text(if (inviteBusy) "جارٍ البحث…" else "بحث وإضافة", color = Gold) }
             },
             dismissButton = { TextButton(onClick = { showInvite = false }) { Text("إغلاق", color = Muted) } },
             containerColor = Panel
