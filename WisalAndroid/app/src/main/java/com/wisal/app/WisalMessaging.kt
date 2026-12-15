@@ -728,6 +728,53 @@ object WisalMessaging {
         }.addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر قراءة المجموعة.") }
     }
 
+    fun removeGroupMember(groupId: String, memberUid: String, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val target = memberUid.trim()
+        if (target.isBlank() || target == me) {
+            onResult(false, "لا يمكنك إزالة نفسك بهذا الإجراء. استخدم مغادرة المجموعة.")
+            return
+        }
+        val ref = db.collection("groups").document(groupId)
+        db.runTransaction { transaction ->
+            val snapshot = transaction.get(ref)
+            if (!snapshot.exists()) throw IllegalStateException("المجموعة غير موجودة.")
+            val creator = snapshot.getString("createdBy").orEmpty()
+            val members = (snapshot.get("members") as? List<String> ?: emptyList()).toMutableList()
+            val admins = (snapshot.get("admins") as? List<String> ?: listOf(creator)).toMutableList()
+            if (me != creator && me !in admins) {
+                throw IllegalStateException("مشرفو المجموعة فقط يستطيعون إزالة الأعضاء.")
+            }
+            if (target == creator) throw IllegalStateException("لا يمكن إزالة منشئ المجموعة.")
+            if (target !in members) throw IllegalStateException("هذا الحساب ليس عضواً في المجموعة.")
+            members.remove(target)
+            admins.remove(target)
+            transaction.update(ref, mapOf("members" to members, "admins" to admins))
+            null
+        }.addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذرت إزالة العضو.") }
+    }
+
+    fun leaveGroup(groupId: String, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val ref = db.collection("groups").document(groupId)
+        db.runTransaction { transaction ->
+            val snapshot = transaction.get(ref)
+            if (!snapshot.exists()) throw IllegalStateException("المجموعة غير موجودة.")
+            val creator = snapshot.getString("createdBy").orEmpty()
+            if (creator == me) {
+                throw IllegalStateException("منشئ المجموعة لا يمكنه المغادرة قبل نقل ملكية المجموعة.")
+            }
+            val members = (snapshot.get("members") as? List<String> ?: emptyList()).toMutableList()
+            val admins = (snapshot.get("admins") as? List<String> ?: listOf(creator)).toMutableList()
+            if (!members.remove(me)) throw IllegalStateException("أنت لست عضواً في هذه المجموعة.")
+            admins.remove(me)
+            transaction.update(ref, mapOf("members" to members, "admins" to admins))
+            null
+        }.addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذرت مغادرة المجموعة.") }
+    }
+
     fun getOrCreateGroupCallRoom(groupId: String, onResult: (String?, String?) -> Unit) {
         val me = auth.currentUser?.uid ?: run { onResult(null, "سجّل الدخول أولاً."); return }
         val ref = db.collection("groups").document(groupId)
