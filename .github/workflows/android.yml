@@ -7,6 +7,9 @@ on:
     paths:
       - "WisalAndroid/**"
       - "cloudflare-wisal-worker/**"
+      - "firestore.rules"
+      - "storage.rules"
+      - "firebase.json"
       - ".github/workflows/android.yml"
 
 # Keep only the latest build for each branch; a newer commit supersedes older APK artifacts.
