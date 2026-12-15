@@ -358,15 +358,27 @@ export default {
           body: bytes
         });
         if (!upstream.ok) {
-          const detail = (await upstream.text()).slice(0, 500);
-          const code = /<Code>([^<]+)<\/Code>/i.exec(detail)?.[1] || "";
-          const message = /<Message>([^<]+)<\/Message>/i.exec(detail)?.[1] || "";
-          const hint = code === "AccessDenied"
-            ? "مفتاح Backblaze لا يملك صلاحية writeFiles على الحاوية المحددة."
-            : code === "SignatureDoesNotMatch"
-              ? "توقيع S3 غير صحيح؛ تحقق من المفتاح والمنطقة us-east-005."
-              : "رفض Backblaze تخزين الملف؛ تحقق من إعدادات المفتاح والحاوية.";
-          return json({ error: hint, storageCode: code || "StorageError", detail: message }, 502);
+          const xml = (await upstream.text()).slice(0, 500);
+          const code = /<Code>([^<]+)<\\/Code>/i.exec(xml)?.[1] || "StorageError";
+          const message = /<Message>([^<]+)<\\/Message>/i.exec(xml)?.[1] || "";
+          const requestId = /<RequestId>([^<]+)<\\/RequestId>/i.exec(xml)?.[1] || "";
+          // Return only non-secret diagnostic fields; never include credentials or signed URLs.
+          const hint = code === "SignatureDoesNotMatch"
+            ? "رفض Backblaze توقيع طلب التخزين."
+            : code === "InvalidAccessKeyId"
+              ? "لم يتعرف Backblaze على معرّف مفتاح التخزين."
+              : code === "NoSuchBucket"
+                ? "اسم حاوية التخزين غير صحيح أو غير موجود."
+                : code === "AccessDenied"
+                  ? "رفض Backblaze صلاحية الكتابة لهذا الطلب."
+                  : "رفض Backblaze تخزين الملف.";
+          return json({
+            error: hint,
+            storageCode: code,
+            storageHttpStatus: upstream.status,
+            detail: message.slice(0, 180),
+            requestId: requestId.slice(0, 100)
+          }, 502);
         }
         return json({ mediaUrl: `${url.origin}/v1/media/${key}`, objectKey: key });
       }
