@@ -89,6 +89,11 @@ private val people = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        WisalCalls.finishActiveCallOnReturn()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -159,8 +164,10 @@ private fun IncomingCallHost() {
                 .setFeatureFlag("welcomepage.enabled", false)
                 .setConfigOverride("requireDisplayName", true)
                 .build()
+            WisalCalls.markActiveCall(call.id)
             JitsiMeetActivity.launch(context, options)
         } catch (error: Exception) {
+            WisalCalls.updateStatus(call.id, "missed")
             callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
         }
     }
@@ -559,19 +566,21 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var incomingCall by remember(person.uid) { mutableStateOf<WisalCall?>(null) }
     var callError by remember { mutableStateOf("") }
     var requestedCallType by remember { mutableStateOf("audio") }
-    val launchJitsiCall: (String, String) -> Unit = { room, type ->
+    val launchJitsiCall: (WisalCall) -> Unit = { call ->
         try {
             val options = JitsiMeetConferenceOptions.Builder()
                 .setServerURL(URL("https://meet.jit.si"))
-                .setRoom(room)
-                .setAudioOnly(type == "audio")
+                .setRoom(call.room)
+                .setAudioOnly(call.type == "audio")
                 .setAudioMuted(false)
-                .setVideoMuted(type == "audio")
+                .setVideoMuted(call.type == "audio")
                 .setFeatureFlag("welcomepage.enabled", false)
                 .setConfigOverride("requireDisplayName", true)
                 .build()
+            WisalCalls.markActiveCall(call.id)
             JitsiMeetActivity.launch(context, options)
         } catch (error: Exception) {
+            WisalCalls.updateStatus(call.id, "missed")
             callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
         }
     }
@@ -584,7 +593,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             val target = person.uid
             if (target != null) {
                 WisalCalls.create(target, requestedCallType) { call, problem ->
-                    if (call != null) launchJitsiCall(call.room, call.type)
+                    if (call != null) launchJitsiCall(call)
                     else callError = problem ?: "تعذر بدء المكالمة."
                 }
             } else callError = "لا يمكن الاتصال بحساب المعاينة."
