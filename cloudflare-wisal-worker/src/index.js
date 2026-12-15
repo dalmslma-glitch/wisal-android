@@ -362,6 +362,11 @@ export default {
         if (!messageDoc || messageDoc.fields?.senderId?.stringValue !== claims.sub) {
           return json({ error: "الرسالة غير موجودة أو لا تخص حسابك." }, 403);
         }
+        const messageCreatedAt = Number(messageDoc.fields?.createdAt?.integerValue || 0);
+        if (!messageCreatedAt || messageCreatedAt > Date.now() + 60_000 ||
+            Date.now() - messageCreatedAt > 15 * 60 * 1000) {
+          return json({ error: "انتهت صلاحية طلب إشعار هذه الرسالة." }, 409);
+        }
 
         const senderDoc = await firestoreRequestWithToken(accessToken, "publicProfiles/" + claims.sub);
         const senderName = senderDoc?.fields?.displayName?.stringValue || "مستخدم وصال";
