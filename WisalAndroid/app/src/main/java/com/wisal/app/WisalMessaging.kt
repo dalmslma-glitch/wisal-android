@@ -588,7 +588,9 @@ object WisalMessaging {
                     "fileName" to fileName, "type" to kind,
                     "createdAt" to System.currentTimeMillis(),
                     "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
-                )).addOnSuccessListener {
+                )).addOnSuccessListener { messageRef ->
+                    // Media messages use the same authenticated push path as text messages.
+                    notifyMessageReceived(otherUid, chat.id, messageRef.id)
                     chat.update(mapOf(
                         "lastMessage" to preview,
                         "lastSenderId" to me,
