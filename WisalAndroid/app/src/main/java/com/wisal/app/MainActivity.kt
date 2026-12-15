@@ -2321,6 +2321,9 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     var reportFeedback by remember { mutableStateOf("") }
     var callHistory by remember(account?.uid) { mutableStateOf(emptyList<WisalCall>()) }
     var callHistoryError by remember { mutableStateOf("") }
+    var blockedUsers by remember(account?.uid) { mutableStateOf(emptyList<WisalBlockedUser>()) }
+    var blockedUsersError by remember { mutableStateOf("") }
+    var unblockFeedback by remember { mutableStateOf("") }
     DisposableEffect(account?.uid, section) {
         if (account == null || section != "سجل المكالمات") {
             onDispose { }
@@ -2359,6 +2362,20 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                 outgoingListener.remove()
                 incomingListener.remove()
             }
+        }
+    }
+    DisposableEffect(account?.uid, section) {
+        if (account == null || section != "المستخدمون المحظورون") {
+            onDispose { }
+        } else {
+            val stop = WisalMessaging.observeBlockedUsers(
+                onChange = {
+                    blockedUsers = it
+                    blockedUsersError = ""
+                },
+                onError = { blockedUsersError = it }
+            )
+            onDispose { stop() }
         }
     }
     val options = listOf(
@@ -2432,7 +2449,51 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                                     settingsPrefs.edit().putBoolean("read_receipts", enabled).apply()
                                 })
                             }
-                            Text("الحظر والتشفير الطرفي يحتاجان إلى استكمال قبل اعتبارهما متاحين.", color = Muted, fontSize = 12.sp)
+                            TextButton(
+                                onClick = { unblockFeedback = ""; section = "المستخدمون المحظورون" },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Block, contentDescription = null, tint = Navy2)
+                                Spacer(Modifier.width(7.dp))
+                                Text("إدارة المستخدمين المحظورين", color = Navy2)
+                            }
+                            Text("التشفير الطرفي الكامل غير متاح حالياً.", color = Muted, fontSize = 12.sp)
+                        }
+                        "المستخدمون المحظورون" -> {
+                            TextButton(onClick = { section = "الخصوصية" }) {
+                                Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Navy2)
+                                Spacer(Modifier.width(5.dp))
+                                Text("العودة إلى الخصوصية", color = Navy2)
+                            }
+                            Text("لن يستطيع الحساب المحظور بدء محادثة خاصة أو إرسال رسائل إليك بعد نشر قواعد Firestore المحدّثة.", color = Muted, fontSize = 12.sp)
+                            if (blockedUsersError.isNotBlank()) {
+                                Text(blockedUsersError, color = Color(0xFFB3261E), fontSize = 12.sp)
+                            } else if (blockedUsers.isEmpty()) {
+                                Text("لا توجد حسابات محظورة.", color = Muted, fontSize = 13.sp)
+                            } else {
+                                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                                    items(blockedUsers, key = { it.uid }) { blocked ->
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            AvatarFor(blocked.displayName.ifBlank { "مستخدم وصال" }, 40, blocked.photoUrl)
+                                            Spacer(Modifier.width(9.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(blocked.displayName.ifBlank { "مستخدم وصال" }, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                Text("@${blocked.uid.take(8)}", color = Muted, fontSize = 10.sp)
+                                            }
+                                            TextButton(onClick = {
+                                                WisalMessaging.unblockUser(blocked.uid) { ok, problem ->
+                                                    unblockFeedback = if (ok) "تم إلغاء حظر المستخدم." else (problem ?: "تعذر إلغاء الحظر.")
+                                                }
+                                            }) { Text("إلغاء الحظر", color = Navy2, fontSize = 11.sp) }
+                                        }
+                                        HorizontalDivider(color = Color(0xFFF0F2F1))
+                                    }
+                                }
+                            }
+                            if (unblockFeedback.isNotBlank()) Text(unblockFeedback, color = if (unblockFeedback.startsWith("تم")) Navy2 else Color(0xFFB3261E), fontSize = 11.sp)
                         }
                         "المحادثات" -> {
                             Text("خلفية الطيور والرسائل أصبحت الخلفية الافتراضية للمحادثات والمجموعات. يمكنك تغيير خلفية المحادثة من زر الخلفية أعلى الشاشة.", color = Ink, fontSize = 13.sp)
