@@ -2292,7 +2292,7 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     val options = listOf(
         Triple("الحساب", "إعدادات الأمان ومعلومات الحساب", Icons.Default.Key),
         Triple("الخصوصية", "التحكم في ظهورك وإيصالات القراءة", Icons.Default.Lock),
-        Triple("المحادثات", "النسخ الاحتياطي والخلفيات والرسائل", Icons.Default.Chat),
+        Triple("المحادثات", "خلفيات المحادثات والرسائل والوسائط", Icons.Default.Chat),
         Triple("الإشعارات", "أصوات الرسائل والتنبيهات", Icons.Default.Notifications),
         Triple("سجل المكالمات", "المكالمات الواردة والصادرة", Icons.Default.Call),
         Triple("المساعدة", "مركز المساعدة والتواصل معنا", Icons.Default.Help),
