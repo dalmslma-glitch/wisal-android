@@ -1832,6 +1832,8 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                 callHistory = (outgoing + incoming).distinctBy { it.id }.sortedByDescending { it.createdAt }
             }
             val outgoingListener = callsRef.whereEqualTo("callerUid", account.uid)
+                .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(30)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) callHistoryError = error.localizedMessage ?: "تعذر تحميل سجل المكالمات."
                     else {
@@ -1842,6 +1844,8 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                     }
                 }
             val incomingListener = callsRef.whereEqualTo("receiverUid", account.uid)
+                .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(30)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) callHistoryError = error.localizedMessage ?: "تعذر تحميل سجل المكالمات."
                     else {
