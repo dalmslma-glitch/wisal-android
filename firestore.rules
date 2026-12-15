@@ -318,7 +318,8 @@ service cloud.firestore {
 
     match /statuses/{statusId} {
       allow read: if signedIn() && resource.data.expiresAt is int
-        && resource.data.expiresAt > request.time.toMillis();
+        && resource.data.expiresAt > request.time.toMillis()
+        && !blockedEitherWay(request.auth.uid, resource.data.ownerUid);
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.type in ['image', 'video']
@@ -342,6 +343,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/statuses/$(statusId)).data.expiresAt > request.time.toMillis();
         }
         allow create: if signedIn() && request.auth.uid == viewerUid && statusIsActive()
+          && !blockedEitherWay(viewerUid, get(/databases/$(database)/documents/statuses/$(statusId)).data.ownerUid)
           && request.resource.data.uid == viewerUid
           && request.resource.data.keys().hasOnly(['uid', 'viewedAt']);
         allow read: if signedIn() && (
