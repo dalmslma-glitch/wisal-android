@@ -1819,11 +1819,50 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     var reportMessage by remember { mutableStateOf("") }
     var reportSending by remember { mutableStateOf(false) }
     var reportFeedback by remember { mutableStateOf("") }
+    var callHistory by remember(account?.uid) { mutableStateOf(emptyList<WisalCall>()) }
+    var callHistoryError by remember { mutableStateOf("") }
+    DisposableEffect(account?.uid, section) {
+        if (account == null || section != "سجل المكالمات") {
+            onDispose { }
+        } else {
+            val callsRef = com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("calls")
+            var outgoing = emptyList<WisalCall>()
+            var incoming = emptyList<WisalCall>()
+            fun publishHistory() {
+                callHistory = (outgoing + incoming).distinctBy { it.id }.sortedByDescending { it.createdAt }
+            }
+            val outgoingListener = callsRef.whereEqualTo("callerUid", account.uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) callHistoryError = error.localizedMessage ?: "تعذر تحميل سجل المكالمات."
+                    else {
+                        outgoing = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                            doc.toObject(WisalCall::class.java)?.copy(id = doc.id)
+                        }
+                        publishHistory()
+                    }
+                }
+            val incomingListener = callsRef.whereEqualTo("receiverUid", account.uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) callHistoryError = error.localizedMessage ?: "تعذر تحميل سجل المكالمات."
+                    else {
+                        incoming = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                            doc.toObject(WisalCall::class.java)?.copy(id = doc.id)
+                        }
+                        publishHistory()
+                    }
+                }
+            onDispose {
+                outgoingListener.remove()
+                incomingListener.remove()
+            }
+        }
+    }
     val options = listOf(
         Triple("الحساب", "إعدادات الأمان ومعلومات الحساب", Icons.Default.Key),
         Triple("الخصوصية", "التحكم في ظهورك وإيصالات القراءة", Icons.Default.Lock),
         Triple("المحادثات", "النسخ الاحتياطي والخلفيات والرسائل", Icons.Default.Chat),
         Triple("الإشعارات", "أصوات الرسائل والتنبيهات", Icons.Default.Notifications),
+        Triple("سجل المكالمات", "المكالمات الواردة والصادرة", Icons.Default.Call),
         Triple("المساعدة", "مركز المساعدة والتواصل معنا", Icons.Default.Help),
         Triple("الإبلاغ عن مشكلة", "أخبرنا عن مشكلة تواجهك", Icons.Default.BugReport)
     )
@@ -1895,6 +1934,45 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                             Text("خلفية الطيور والرسائل أصبحت الخلفية الافتراضية للمحادثات والمجموعات. يمكنك تغيير خلفية المحادثة من زر الخلفية أعلى الشاشة.", color = Ink, fontSize = 13.sp)
                             Text("يمكنك إرسال الصور والفيديو والملفات والرسائل الصوتية وصور GIF المتحركة من زر الإرفاق.", color = Muted, fontSize = 12.sp)
                             Text("حد رفع الملف الحالي 25 ميغابايت.", color = Muted, fontSize = 12.sp)
+                        }
+                        "سجل المكالمات" -> {
+                            Text("سجل مكالماتك الصوتية والمرئية محفوظ في حسابك.", color = Muted, fontSize = 12.sp)
+                            if (callHistoryError.isNotBlank()) {
+                                Text(callHistoryError, color = Color(0xFFD32F2F), fontSize = 12.sp)
+                            } else if (callHistory.isEmpty()) {
+                                Text("لا توجد مكالمات مسجلة حتى الآن.", color = Muted, fontSize = 13.sp)
+                            } else {
+                                callHistory.take(30).forEach { call ->
+                                    val outgoing = call.callerUid == account?.uid
+                                    val direction = if (outgoing) "صادرة" else "واردة"
+                                    val kind = if (call.type == "video") "فيديو" else "صوتية"
+                                    val status = when (call.status) {
+                                        "accepted" -> "تم الرد"
+                                        "rejected" -> "مرفوضة"
+                                        "ended" -> "انتهت"
+                                        "missed" -> "فائتة"
+                                        else -> "ترن"
+                                    }
+                                    val date = java.text.SimpleDateFormat("dd/MM  HH:mm", java.util.Locale.getDefault())
+                                        .format(java.util.Date(call.createdAt))
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            if (call.type == "video") Icons.Default.Videocam else Icons.Default.Call,
+                                            contentDescription = null,
+                                            tint = if (call.status == "missed" || call.status == "rejected") Color(0xFFD32F2F) else Navy2
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("مكالمة $kind $direction", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text("$status • $date", color = Muted, fontSize = 11.sp)
+                                        }
+                                    }
+                                    HorizontalDivider(color = Color(0xFFF0F2F1))
+                                }
+                            }
                         }
                         "الإشعارات" -> {
                             Text("اسمح بإشعارات WISAL من إعدادات أندرويد حتى يتمكن الهاتف من عرض التنبيهات.", color = Ink, fontSize = 13.sp)
