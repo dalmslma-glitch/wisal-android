@@ -322,30 +322,44 @@ object WisalMessaging {
         user.getIdToken(false).addOnSuccessListener { tokenResult ->
             val idToken = tokenResult.token ?: return@addOnSuccessListener
             mediaExecutor.execute {
-                var connection: HttpURLConnection? = null
-                try {
-                    val payload = JSONObject()
-                        .put("groupId", groupId)
-                        .put("messageId", messageId)
-                    connection = (URL("$MEDIA_WORKER_BASE_URL/v1/groups/messages/notify").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 15000
-                        readTimeout = 30000
-                        doOutput = true
-                        setRequestProperty("Authorization", "Bearer $idToken")
-                        setRequestProperty("Content-Type", "application/json")
+                var offset = 0
+                while (true) {
+                    var connection: HttpURLConnection? = null
+                    try {
+                        val payload = JSONObject()
+                            .put("groupId", groupId)
+                            .put("messageId", messageId)
+                            .put("offset", offset)
+                        connection = (URL("$MEDIA_WORKER_BASE_URL/v1/groups/messages/notify").openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 15000
+                            readTimeout = 45000
+                            doOutput = true
+                            setRequestProperty("Authorization", "Bearer $idToken")
+                            setRequestProperty("Content-Type", "application/json")
+                        }
+                        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                        val code = connection.responseCode
+                        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299) {
+                            android.util.Log.w("WISAL_GROUP_PUSH", "Group message push page failed ($code): $body")
+                            break
+                        }
+                        val response = JSONObject(body)
+                        if (response.isNull("nextOffset")) break
+                        val nextOffset = response.optInt("nextOffset", -1)
+                        if (nextOffset <= offset) {
+                            android.util.Log.w("WISAL_GROUP_PUSH", "Worker returned an invalid notification page offset.")
+                            break
+                        }
+                        offset = nextOffset
+                    } catch (error: Exception) {
+                        android.util.Log.e("WISAL_GROUP_PUSH", "Unable to request group message notification.", error)
+                        break
+                    } finally {
+                        connection?.disconnect()
                     }
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val code = connection.responseCode
-                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
-                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    if (code !in 200..299) {
-                        android.util.Log.w("WISAL_GROUP_PUSH", "Group message push request failed ($code): $body")
-                    }
-                } catch (error: Exception) {
-                    android.util.Log.e("WISAL_GROUP_PUSH", "Unable to request group message notification.", error)
-                } finally {
-                    connection?.disconnect()
                 }
             }
         }.addOnFailureListener {
