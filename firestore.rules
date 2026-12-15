@@ -6,6 +6,16 @@ service cloud.firestore {
       return signedIn()
         && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
     }
+    function blockedEitherWay(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blockedUsers/$(uidB))
+        || exists(/databases/$(database)/documents/users/$(uidB)/blockedUsers/$(uidA));
+    }
+    function directChatNotBlocked(chatId) {
+      let members = get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+      return members is list
+        && members.size() == 2
+        && !blockedEitherWay(members[0], members[1]);
+    }
 
     match /publicProfiles/{userId} {
       allow read: if signedIn();
@@ -40,6 +50,22 @@ service cloud.firestore {
         && request.auth.uid == userId
         && request.resource.data.uid == userId;
       allow delete: if signedIn() && request.auth.uid == userId;
+
+      match /blockedUsers/{blockedUid} {
+        allow read: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn()
+          && request.auth.uid == userId
+          && blockedUid != userId
+          && request.resource.data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'blockedAt'])
+          && request.resource.data.uid == blockedUid
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() <= 40
+          && request.resource.data.photoUrl is string
+          && request.resource.data.photoUrl.size() <= 1000
+          && request.resource.data.blockedAt is timestamp;
+        allow update: if false;
+        allow delete: if signedIn() && request.auth.uid == userId;
+      }
     }
 
 
@@ -190,8 +216,12 @@ service cloud.firestore {
     }
 
     match /chats/{chatId} {
-      allow create: if signedIn() && request.auth.uid in request.resource.data.members
-        && request.resource.data.members.size() == 2;
+      allow create: if signedIn()
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] is string
+        && request.resource.data.members[1] is string
+        && !blockedEitherWay(request.resource.data.members[0], request.resource.data.members[1]);
       allow read: if isMember(chatId);
       allow update: if isMember(chatId)
         && request.auth.uid in request.resource.data.members
@@ -219,6 +249,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isMember(chatId);
         allow create: if isMember(chatId)
+          && directChatNotBlocked(chatId)
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 10000;
