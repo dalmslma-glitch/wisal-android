@@ -34,5 +34,6 @@
 - يتحقق Worker من Firebase ID Token ومن أن المستخدم هو صاحب المكالمة، ثم يقرأ رمز FCM للمستلم ويرسل الإشعار عبر FCM HTTP v1.
 - يعتمد المسار على Secret موجود باسم `FIREBASE_SERVICE_ACCOUNT_JSON` (JSON لحساب خدمة مشروع Firebase) المستخدم أيضاً لقراءة Firestore. لا تضع محتواه في GitHub أو داخل التطبيق.
 - يجب أن يمتلك حساب الخدمة صلاحية إرسال رسائل Firebase Cloud Messaging (الإذن `cloudmessaging.messages.create`) وأن تكون Firebase Cloud Messaging API مفعّلة في مشروع Google Cloud.
+- إشعارات رسائل المجموعات: يستدعي التطبيق `POST /v1/groups/messages/notify` بعد حفظ الرسالة أو المرفق. يتحقق Worker من هوية المرسل وعضويته ومن ملكيته للرسالة، ثم يرسل FCM إلى بقية أعضاء المجموعة ممن لديهم رمز جهاز مسجّل. لا يعمل ذلك على الإنتاج قبل نشر Worker واختباره.
 - يستخدم Worker نطاقي OAuth: `datastore` و`firebase.messaging`. لا يحتاج هذا المسار إلى نشر Cloud Functions أو ترقية Firebase إلى Blaze، لكن يظل خاضعاً لحدود الاستخدام المجانية لـCloudflare وFCM.
 - بعد نشر Worker، اختبر الاتصال من هاتفين مسجلين: أغلق التطبيق على هاتف المستلم، ثم ابدأ مكالمة من الهاتف الآخر. لا تعتبر الإشعار جاهزاً قبل وصوله فعلياً.
