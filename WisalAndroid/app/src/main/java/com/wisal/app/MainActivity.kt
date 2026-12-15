@@ -579,6 +579,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var messageToDelete by remember(person.uid) { mutableStateOf<WisalMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
     var otherTyping by remember { mutableStateOf(false) }
+    var otherBlocked by remember(person.uid) { mutableStateOf(false) }
     var localTyping by remember { mutableStateOf(false) }
     var uploadingImage by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
@@ -709,6 +710,20 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 onError = { sendError = it },
                 onComplete = { uploadingImage = false }
             )
+        }
+    }
+
+    DisposableEffect(person.uid) {
+        val otherUid = person.uid
+        if (otherUid == null) {
+            onDispose { }
+        } else {
+            val stop = WisalMessaging.observeBlockStatus(
+                otherUid,
+                onChange = { otherBlocked = it },
+                onError = { sendError = it }
+            )
+            onDispose { stop() }
         }
     }
 
