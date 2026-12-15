@@ -1715,7 +1715,7 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit, onLeft: () -> U
                                     }
                                 }) { Text(if (memberId in admins) "إلغاء الإشراف" else "تعيين مشرف", color = Navy2, fontSize = 10.sp) }
                             }
-                            if ((myUid == group.createdBy || myUid in group.admins) &&
+                            if ((myUid == group.createdBy || (myUid in group.admins && memberId !in group.admins)) &&
                                 memberId != group.createdBy && memberId != myUid
                             ) {
                                 TextButton(
