@@ -129,19 +129,20 @@ object WisalMessaging {
             return
         }
         val chatRef = db.collection("chats").document(chatId(otherUid))
-        db.runTransaction { transaction ->
-            val existing = transaction.get(chatRef)
-            if (existing.exists()) {
-                val members = (existing.get("members") as? List<*>)?.filterIsInstance<String>().orEmpty()
-                if (members.size != 2 || members.toSet() != setOf(me, otherUid)) {
-                    throw IllegalStateException("بيانات أعضاء المحادثة غير صحيحة.")
-                }
-            } else {
-                transaction.set(chatRef, mapOf("members" to listOf(me, otherUid).sorted()))
+        // A transaction.get() on a not-yet-created chat requires read permission.
+        // Firestore rules intentionally allow only existing members to read chats,
+        // so the first contact attempt was denied before the chat could be created.
+        // A deterministic, idempotent merge lets rules evaluate this as create for
+        // a new chat and as a no-op update for an existing two-member chat.
+        val members = listOf(me, otherUid).sorted()
+        chatRef.set(
+            mapOf("members" to members),
+            com.google.firebase.firestore.SetOptions.merge()
+        ).addOnSuccessListener { onReady() }
+            .addOnFailureListener { error ->
+                android.util.Log.e("WisalMessaging", "ensureChat failed", error)
+                onError(error.localizedMessage ?: "تعذر بدء المحادثة.")
             }
-            null
-        }.addOnSuccessListener { onReady() }
-            .addOnFailureListener { onError(it.localizedMessage ?: "تعذر بدء المحادثة.") }
     }
 
     fun ensureChat(
