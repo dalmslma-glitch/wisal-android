@@ -317,10 +317,12 @@ fun WisalApp(
                     }
                 }
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             Toast.makeText(context, error.localizedMessage ?: "تعذر فتح المحادثة من الإشعار.", Toast.LENGTH_LONG).show()
         } finally {
-            onNotificationHandled()
+            if (notificationTarget == target) onNotificationHandled()
         }
     }
     LaunchedEffect(Unit) { delay(1600); showSplash = false }
