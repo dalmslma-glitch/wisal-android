@@ -129,13 +129,6 @@ class MainActivity : ComponentActivity() {
                         }
                         Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                     })
-                    FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-                        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
-                            com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                                .collection("users").document(uid)
-                                .set(mapOf("fcmToken" to token), com.google.firebase.firestore.SetOptions.merge())
-                        }
-                    }
                 }
             }
             if (signedIn) {
