@@ -267,8 +267,9 @@ object WisalMessaging {
         )
         ensureChatDocument(otherUid, onReady = {
             chat.collection("messages").add(message)
-                .addOnSuccessListener {
+                .addOnSuccessListener { messageRef ->
                     onSent()
+                    notifyMessageReceived(otherUid, chat.id, messageRef.id)
                     chat.update(mapOf(
                         "lastMessage" to clean,
                         "lastSenderId" to me,
@@ -277,6 +278,43 @@ object WisalMessaging {
                 }
                 .addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال الرسالة.") }
         }, onError = onError)
+    }
+
+    private fun notifyMessageReceived(receiverUid: String, chatId: String, messageId: String) {
+        val user = auth.currentUser ?: return
+        user.getIdToken(false).addOnSuccessListener { tokenResult ->
+            val idToken = tokenResult.token ?: return@addOnSuccessListener
+            mediaExecutor.execute {
+                var connection: HttpURLConnection? = null
+                try {
+                    val payload = JSONObject()
+                        .put("receiverUid", receiverUid)
+                        .put("chatId", chatId)
+                        .put("messageId", messageId)
+                    connection = (URL("$MEDIA_WORKER_BASE_URL/v1/messages/notify").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 20000
+                        doOutput = true
+                        setRequestProperty("Authorization", "Bearer $idToken")
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) {
+                        android.util.Log.w("WISAL_MESSAGE_PUSH", "Message push request failed ($code): $body")
+                    }
+                } catch (error: Exception) {
+                    android.util.Log.e("WISAL_MESSAGE_PUSH", "Unable to request message notification.", error)
+                } finally {
+                    connection?.disconnect()
+                }
+            }
+        }.addOnFailureListener {
+            android.util.Log.e("WISAL_MESSAGE_PUSH", "Unable to obtain Firebase ID token.", it)
+        }
     }
 
     fun submitSupportReport(category: String, message: String, onResult: (Boolean, String?) -> Unit) {
