@@ -745,6 +745,9 @@ object WisalMessaging {
             if (me != creator && me !in admins) {
                 throw IllegalStateException("مشرفو المجموعة فقط يستطيعون إزالة الأعضاء.")
             }
+            if (me != creator && target in admins) {
+                throw IllegalStateException("منشئ المجموعة فقط يستطيع إزالة مشرف آخر.")
+            }
             if (target == creator) throw IllegalStateException("لا يمكن إزالة منشئ المجموعة.")
             if (target !in members) throw IllegalStateException("هذا الحساب ليس عضواً في المجموعة.")
             members.remove(target)
