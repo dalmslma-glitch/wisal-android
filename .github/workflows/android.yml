@@ -9,6 +9,11 @@ on:
       - "cloudflare-wisal-worker/**"
       - ".github/workflows/android.yml"
 
+# Keep only the latest build for each branch; a newer commit supersedes older APK artifacts.
+concurrency:
+  group: wisal-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
