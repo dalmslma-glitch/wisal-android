@@ -102,19 +102,29 @@ class MainActivity : ComponentActivity() {
     private val pushNotificationTarget = mutableStateOf<WisalNotificationTarget?>(null)
 
     private fun readNotificationTarget(source: Intent?): WisalNotificationTarget? {
-        val type = source?.getStringExtra("wisal_notification_type").orEmpty()
+        // Custom foreground notification extras are prefixed; FCM's automatic
+        // background notification uses the original data keys.
+        val type = source?.getStringExtra("wisal_notification_type")
+            ?.takeIf { it.isNotBlank() }
+            ?: source?.getStringExtra("type").orEmpty()
         if (type == "chat_message") {
-            val senderUid = source?.getStringExtra("wisal_notification_sender_uid").orEmpty()
+            val senderUid = source?.getStringExtra("wisal_notification_sender_uid")
+                ?.takeIf { it.isNotBlank() }
+                ?: source?.getStringExtra("senderUid").orEmpty()
             if (senderUid.isNotBlank()) {
                 return WisalNotificationTarget(
                     type = type,
-                    chatId = source?.getStringExtra("wisal_notification_chat_id").orEmpty(),
+                    chatId = source?.getStringExtra("wisal_notification_chat_id")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: source?.getStringExtra("chatId").orEmpty(),
                     senderUid = senderUid
                 )
             }
         }
         if (type == "group_message") {
-            val groupId = source?.getStringExtra("wisal_notification_group_id").orEmpty()
+            val groupId = source?.getStringExtra("wisal_notification_group_id")
+                ?.takeIf { it.isNotBlank() }
+                ?: source?.getStringExtra("groupId").orEmpty()
             if (groupId.isNotBlank()) return WisalNotificationTarget(type = type, groupId = groupId)
         }
         return null
