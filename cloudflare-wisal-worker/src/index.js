@@ -126,8 +126,21 @@ async function firestoreBatchGetWithToken(token, paths) {
     }
   );
   if (!response.ok) throw new Error("تعذر قراءة رموز إشعارات أعضاء المجموعة.");
-  const result = await response.json();
-  return Array.isArray(result) ? result : [];
+  const raw = await response.text();
+  try {
+    const result = JSON.parse(raw);
+    return Array.isArray(result) ? result : [result];
+  } catch {
+    // BatchGet is a streamed REST response: accept newline-delimited JSON too.
+    const results = [];
+    for (const line of raw.split(/\\r?\\n/)) {
+      const value = line.trim();
+      if (!value) continue;
+      try { results.push(JSON.parse(value)); } catch { /* ignore an incomplete stream fragment */ }
+    }
+    if (results.length === 0) throw new Error("استجابة قراءة أعضاء المجموعة غير صالحة.");
+    return results;
+  }
 }
 function firestoreString(value) { return { stringValue: String(value) }; }
 
