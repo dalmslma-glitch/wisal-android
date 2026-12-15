@@ -482,6 +482,10 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var firstMessageSnapshot by remember(person.uid) { mutableStateOf(true) }
     var knownMessageIds by remember(person.uid) { mutableStateOf(emptySet<String>()) }
     var sendError by remember { mutableStateOf("") }
+    var messageToEdit by remember(person.uid) { mutableStateOf<WisalMessage?>(null) }
+    var editDraft by remember(person.uid) { mutableStateOf("") }
+    var messageToDelete by remember(person.uid) { mutableStateOf<WisalMessage?>(null) }
+    var messageActionBusy by remember { mutableStateOf(false) }
     var otherTyping by remember { mutableStateOf(false) }
     var localTyping by remember { mutableStateOf(false) }
     var uploadingImage by remember { mutableStateOf(false) }
@@ -710,12 +714,34 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             } else {
                 items(cloudMessages, key = { it.id }) { item ->
                     val mine = item.senderId == myUid
+                    var itemActionsExpanded by remember(item.id) { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
                         Surface(
                             color = if (mine) Color(0xFFD9FDD3) else Color.White,
                             shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp)) {
+                                if (mine && person.uid != null) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        Box {
+                                            IconButton(onClick = { itemActionsExpanded = true }, modifier = Modifier.size(22.dp)) {
+                                                Icon(Icons.Default.MoreVert, contentDescription = "إجراءات الرسالة", tint = Muted, modifier = Modifier.size(17.dp))
+                                            }
+                                            DropdownMenu(expanded = itemActionsExpanded, onDismissRequest = { itemActionsExpanded = false }) {
+                                                if (item.type == "text" && item.mediaUrl.isBlank()) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("تعديل") },
+                                                        onClick = { itemActionsExpanded = false; editDraft = item.text; messageToEdit = item }
+                                                    )
+                                                }
+                                                DropdownMenuItem(
+                                                    text = { Text("حذف", color = Color(0xFFB3261E)) },
+                                                    onClick = { itemActionsExpanded = false; messageToDelete = item }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (item.type == "audio" && item.mediaUrl.isNotBlank()) {
                                     WisalAudioMessage(item.mediaUrl, mine)
                                 } else if (item.type == "image" && item.mediaUrl.isNotBlank()) {
@@ -873,6 +899,59 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (emojiPickerVisible.value) {
             WisalEmojiPicker(onEmoji = { message += it })
         }
+        }
+        if (messageToEdit != null) {
+            val selectedMessage = messageToEdit!!
+            AlertDialog(
+                onDismissRequest = { if (!messageActionBusy) messageToEdit = null },
+                title = { Text("تعديل الرسالة", color = Ink) },
+                text = {
+                    OutlinedTextField(
+                        value = editDraft,
+                        onValueChange = { editDraft = it.take(10_000) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 6
+                    )
+                },
+                confirmButton = {
+                    TextButton(enabled = !messageActionBusy && editDraft.trim().isNotBlank() && editDraft.trim() != selectedMessage.text,
+                        onClick = {
+                            messageActionBusy = true
+                            WisalMessaging.editDirectMessage(person.uid!!, selectedMessage.id, editDraft) { ok, problem ->
+                                messageActionBusy = false
+                                if (ok) {
+                                    messageToEdit = null
+                                    sendError = "تم تعديل الرسالة."
+                                } else sendError = problem ?: "تعذر تعديل الرسالة."
+                            }
+                        }) { Text(if (messageActionBusy) "جارٍ الحفظ…" else "حفظ") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !messageActionBusy, onClick = { messageToEdit = null }) { Text("إلغاء") }
+                }
+            )
+        }
+        if (messageToDelete != null) {
+            val selectedMessage = messageToDelete!!
+            AlertDialog(
+                onDismissRequest = { if (!messageActionBusy) messageToDelete = null },
+                title = { Text("حذف الرسالة", color = Ink) },
+                text = { Text("هل تريد حذف هذه الرسالة من المحادثة؟", color = Muted) },
+                confirmButton = {
+                    TextButton(enabled = !messageActionBusy, onClick = {
+                        messageActionBusy = true
+                        WisalMessaging.deleteDirectMessage(person.uid!!, selectedMessage.id) { ok, problem ->
+                            messageActionBusy = false
+                            messageToDelete = null
+                            sendError = if (ok) "تم حذف الرسالة." else (problem ?: "تعذر حذف الرسالة.")
+                        }
+                    }) { Text(if (messageActionBusy) "جارٍ الحذف…" else "حذف", color = Color(0xFFB3261E)) }
+                },
+                dismissButton = {
+                    TextButton(enabled = !messageActionBusy, onClick = { messageToDelete = null }) { Text("إلغاء") }
+                }
+            )
         }
         if (showPersonProfile) PersonProfileDialog(person, onDismiss = { showPersonProfile = false })
     }
@@ -1306,6 +1385,10 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var messages by remember(group.id) { mutableStateOf(emptyList<WisalMessage>()) }
     var draft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var groupMessageToEdit by remember(group.id) { mutableStateOf<WisalMessage?>(null) }
+    var groupEditDraft by remember(group.id) { mutableStateOf("") }
+    var groupMessageToDelete by remember(group.id) { mutableStateOf<WisalMessage?>(null) }
+    var groupMessageActionBusy by remember { mutableStateOf(false) }
     var showInvite by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var inviteUid by remember { mutableStateOf("") }
@@ -1499,10 +1582,32 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
             items(messages, key = { it.id }) { msg ->
                 val mine = msg.senderId == uid
+                var groupItemActionsExpanded by remember(msg.id) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.Start else Alignment.End) {
                     Text(if (mine) "أنت" else "عضو", color = Gold, fontSize = 10.sp)
                     Surface(color = if (mine) Color(0xFFD9FDD3) else Color.White, shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.padding(10.dp)) {
+                            if (mine) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Box {
+                                        IconButton(onClick = { groupItemActionsExpanded = true }, modifier = Modifier.size(22.dp)) {
+                                            Icon(Icons.Default.MoreVert, contentDescription = "إجراءات الرسالة", tint = Muted, modifier = Modifier.size(17.dp))
+                                        }
+                                        DropdownMenu(expanded = groupItemActionsExpanded, onDismissRequest = { groupItemActionsExpanded = false }) {
+                                            if (msg.type == "text" && msg.mediaUrl.isBlank()) {
+                                                DropdownMenuItem(
+                                                    text = { Text("تعديل") },
+                                                    onClick = { groupItemActionsExpanded = false; groupEditDraft = msg.text; groupMessageToEdit = msg }
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text("حذف", color = Color(0xFFB3261E)) },
+                                                onClick = { groupItemActionsExpanded = false; groupMessageToDelete = msg }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             if (msg.type == "audio" && msg.mediaUrl.isNotBlank()) {
                                 WisalAudioMessage(msg.mediaUrl, mine)
                             } else if (msg.type == "image" && msg.mediaUrl.isNotBlank()) {
@@ -1615,6 +1720,61 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { showInvite = false }) { Text("إغلاق", color = Muted) } },
             containerColor = Panel
+        )
+    }
+    if (groupMessageToEdit != null) {
+        val selectedMessage = groupMessageToEdit!!
+        AlertDialog(
+            onDismissRequest = { if (!groupMessageActionBusy) groupMessageToEdit = null },
+            title = { Text("تعديل رسالة المجموعة", color = Ink) },
+            text = {
+                OutlinedTextField(
+                    value = groupEditDraft,
+                    onValueChange = { groupEditDraft = it.take(10_000) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 6
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !groupMessageActionBusy && groupEditDraft.trim().isNotBlank() && groupEditDraft.trim() != selectedMessage.text,
+                    onClick = {
+                        groupMessageActionBusy = true
+                        WisalMessaging.editGroupMessage(group.id, selectedMessage.id, groupEditDraft) { ok, problem ->
+                            groupMessageActionBusy = false
+                            if (ok) {
+                                groupMessageToEdit = null
+                                error = "تم تعديل الرسالة."
+                            } else error = problem ?: "تعذر تعديل الرسالة."
+                        }
+                    }) { Text(if (groupMessageActionBusy) "جارٍ الحفظ…" else "حفظ") }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupMessageActionBusy, onClick = { groupMessageToEdit = null }) { Text("إلغاء") }
+            },
+            containerColor = Color.White
+        )
+    }
+    if (groupMessageToDelete != null) {
+        val selectedMessage = groupMessageToDelete!!
+        AlertDialog(
+            onDismissRequest = { if (!groupMessageActionBusy) groupMessageToDelete = null },
+            title = { Text("حذف رسالة المجموعة", color = Ink) },
+            text = { Text("هل تريد حذف هذه الرسالة من المجموعة؟", color = Muted) },
+            confirmButton = {
+                TextButton(enabled = !groupMessageActionBusy, onClick = {
+                    groupMessageActionBusy = true
+                    WisalMessaging.deleteGroupMessage(group.id, selectedMessage.id) { ok, problem ->
+                        groupMessageActionBusy = false
+                        groupMessageToDelete = null
+                        error = if (ok) "تم حذف الرسالة." else (problem ?: "تعذر حذف الرسالة.")
+                    }
+                }) { Text(if (groupMessageActionBusy) "جارٍ الحذف…" else "حذف", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupMessageActionBusy, onClick = { groupMessageToDelete = null }) { Text("إلغاء") }
+            },
+            containerColor = Color.White
         )
     }
     if (showMembers) GroupMembersDialog(group = liveGroup, onDismiss = { showMembers = false }, onLeft = { showMembers = false; onBack() })
