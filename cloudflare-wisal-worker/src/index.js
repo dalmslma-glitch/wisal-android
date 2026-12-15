@@ -133,7 +133,7 @@ async function firestoreBatchGetWithToken(token, paths) {
   } catch {
     // BatchGet is a streamed REST response: accept newline-delimited JSON too.
     const results = [];
-    for (const line of raw.split(/\\r?\\n/)) {
+    for (const line of raw.split(/\r?\n/)) {
       const value = line.trim();
       if (!value) continue;
       try { results.push(JSON.parse(value)); } catch { /* ignore an incomplete stream fragment */ }
