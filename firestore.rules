@@ -296,6 +296,7 @@ service cloud.firestore {
         && request.resource.data.callerUid == request.auth.uid
         && request.resource.data.receiverUid is string
         && request.resource.data.receiverUid != request.auth.uid
+        && !blockedEitherWay(request.resource.data.callerUid, request.resource.data.receiverUid)
         && request.resource.data.room is string
         && request.resource.data.room.size() >= 20
         && request.resource.data.type in ['audio', 'video']
