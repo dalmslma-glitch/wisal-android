@@ -317,6 +317,42 @@ object WisalMessaging {
         }
     }
 
+    private fun notifyGroupMessage(groupId: String, messageId: String) {
+        val user = auth.currentUser ?: return
+        user.getIdToken(false).addOnSuccessListener { tokenResult ->
+            val idToken = tokenResult.token ?: return@addOnSuccessListener
+            mediaExecutor.execute {
+                var connection: HttpURLConnection? = null
+                try {
+                    val payload = JSONObject()
+                        .put("groupId", groupId)
+                        .put("messageId", messageId)
+                    connection = (URL("$MEDIA_WORKER_BASE_URL/v1/groups/messages/notify").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        doOutput = true
+                        setRequestProperty("Authorization", "Bearer $idToken")
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) {
+                        android.util.Log.w("WISAL_GROUP_PUSH", "Group message push request failed ($code): $body")
+                    }
+                } catch (error: Exception) {
+                    android.util.Log.e("WISAL_GROUP_PUSH", "Unable to request group message notification.", error)
+                } finally {
+                    connection?.disconnect()
+                }
+            }
+        }.addOnFailureListener {
+            android.util.Log.e("WISAL_GROUP_PUSH", "Unable to obtain Firebase ID token for group notification.", it)
+        }
+    }
+
     fun submitSupportReport(category: String, message: String, onResult: (Boolean, String?) -> Unit) {
         val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
         val cleanCategory = category.trim().take(60)
@@ -882,8 +918,9 @@ object WisalMessaging {
             "senderId" to me, "text" to clean, "type" to "text",
             "createdAt" to System.currentTimeMillis(),
             "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
-        )).addOnSuccessListener {
+        )).addOnSuccessListener { messageRef ->
             onSent()
+            notifyGroupMessage(groupId, messageRef.id)
             group.update(mapOf("lastMessage" to clean, "updatedAt" to System.currentTimeMillis()))
         }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال رسالة المجموعة.") }
     }
@@ -929,7 +966,8 @@ object WisalMessaging {
                     "fileName" to fileName, "type" to kind,
                     "createdAt" to System.currentTimeMillis(),
                     "deliveredTo" to emptyList<String>(), "readBy" to listOf(me)
-                )).addOnSuccessListener {
+                )).addOnSuccessListener { messageRef ->
+                    notifyGroupMessage(groupId, messageRef.id)
                     group.update(mapOf("lastMessage" to preview, "updatedAt" to System.currentTimeMillis()))
                 }.addOnFailureListener { onError(it.localizedMessage ?: "تعذر إرسال مرفق المجموعة.") }
                     .addOnCompleteListener { onComplete() }
