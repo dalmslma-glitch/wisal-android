@@ -459,8 +459,18 @@ object WisalMessaging {
                         val response = runCatching { JSONObject(uploadText) }.getOrNull()
                         val reason = response?.optString("error")?.takeIf { it.isNotBlank() }
                         val storageCode = response?.optString("storageCode").orEmpty()
-                        android.util.Log.e("WisalMessaging", "Media upload failed: HTTP $uploadCode, storageCode=$storageCode")
-                        throw Exception(reason ?: "تعذر رفع الملف إلى التخزين (HTTP $uploadCode).")
+                        val storageHttpStatus = response?.optInt("storageHttpStatus", 0) ?: 0
+                        val storageDetail = response?.optString("detail").orEmpty().take(180)
+                        val requestId = response?.optString("requestId").orEmpty().take(100)
+                        android.util.Log.e(
+                            "WisalMessaging",
+                            "Media upload failed: workerHttp=$uploadCode, b2Http=$storageHttpStatus, storageCode=$storageCode, detail=$storageDetail, requestId=$requestId"
+                        )
+                        val diagnostic = buildString {
+                            if (storageCode.isNotBlank()) append(" (رمز التخزين: $storageCode)")
+                            if (storageDetail.isNotBlank()) append(" - $storageDetail")
+                        }
+                        throw Exception((reason ?: "تعذر رفع الملف إلى التخزين (HTTP $uploadCode).") + diagnostic)
                     }
                     val mediaUrl = JSONObject(uploadText).optString("mediaUrl")
                     if (mediaUrl.isBlank()) throw Exception("تم رفع الملف لكن لم يصل رابط التخزين من الخادم.")
