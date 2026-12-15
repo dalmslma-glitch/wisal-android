@@ -121,7 +121,8 @@ async function firestoreBatchGetWithToken(token, paths) {
       body: JSON.stringify({
         documents: paths.map(path =>
           "projects/" + PROJECT_ID + "/databases/(default)/documents/" + path
-        )
+        ),
+        mask: { fieldPaths: ["fcmToken"] }
       })
     }
   );
@@ -413,15 +414,8 @@ export default {
 
         const sentCount = outcomes.filter(item => item.ok).length;
         const failedCount = outcomes.length - sentCount;
-        if (sentCount === 0 && failedCount > 0) {
-          return json({
-            error: "تعذر إرسال إشعارات أعضاء المجموعة.",
-            fcmStatus: outcomes[0]?.status || 502,
-            nextOffset
-          }, 502);
-        }
         return json({
-          status: tokens.length ? "sent" : "skipped",
+          status: tokens.length ? "processed" : "skipped",
           sent: sentCount,
           failed: failedCount,
           recipients: pageUids.length,
