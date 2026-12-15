@@ -240,6 +240,63 @@ export default {
         return json({ status: "sent", messageId: result.name || "" });
       }
 
+      if (request.method === "POST" && url.pathname === "/v1/messages/notify") {
+        const claims = await verifyFirebaseToken(request);
+        const body = await request.json();
+        const receiverUid = String(body.receiverUid || "");
+        const chatId = String(body.chatId || "");
+        const messageId = String(body.messageId || "");
+        if (!receiverUid || receiverUid === claims.sub ||
+            !/^[a-f0-9]{64}$/.test(chatId) || !/^[A-Za-z0-9]{20}$/.test(messageId)) {
+          return json({ error: "بيانات إشعار الرسالة غير صالحة." }, 400);
+        }
+
+        const chatDoc = await firestoreRequest(env, "chats/" + chatId);
+        const members = chatDoc?.fields?.members?.arrayValue?.values || [];
+        const memberUids = members.map(item => item.stringValue);
+        if (!memberUids.includes(claims.sub) || !memberUids.includes(receiverUid)) {
+          return json({ error: "لا تملك صلاحية إرسال إشعار لهذه المحادثة." }, 403);
+        }
+        const messageDoc = await firestoreRequest(env, "chats/" + chatId + "/messages/" + messageId);
+        if (!messageDoc || messageDoc.fields?.senderId?.stringValue !== claims.sub) {
+          return json({ error: "الرسالة غير موجودة أو لا تخص حسابك." }, 403);
+        }
+        const receiver = await firestoreRequest(env, "users/" + receiverUid);
+        const receiverToken = receiver?.fields?.fcmToken?.stringValue || "";
+        if (!receiverToken) return json({ status: "skipped", reason: "no_receiver_token" }, 200);
+
+        const sender = await firestoreRequest(env, "publicProfiles/" + claims.sub);
+        const senderName = sender?.fields?.displayName?.stringValue || "مستخدم وصال";
+        const accessToken = await firestoreAccessToken(env);
+        const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + PROJECT_ID + "/messages:send", {
+          method: "POST",
+          headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+          body: JSON.stringify({
+            message: {
+              token: receiverToken,
+              notification: { title: senderName, body: "لديك رسالة جديدة في وصال" },
+              data: {
+                type: "chat_message",
+                chatId,
+                senderUid: claims.sub,
+                title: senderName,
+                body: "لديك رسالة جديدة في وصال"
+              },
+              android: {
+                priority: "HIGH",
+                notification: { channel_id: "wisal_messages", sound: "default" }
+              }
+            }
+          })
+        });
+        const result = await sent.json().catch(() => ({}));
+        if (!sent.ok) {
+          const detail = String(result?.error?.message || "رفض FCM إرسال إشعار الرسالة.").slice(0, 240);
+          return json({ error: detail, fcmStatus: sent.status }, 502);
+        }
+        return json({ status: "sent", messageId: result.name || "" });
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/contacts/register") {
         const claims = await verifyFirebaseToken(request);
         const phone = String(claims.phone_number || "");
