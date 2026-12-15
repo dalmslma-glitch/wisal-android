@@ -1617,15 +1617,18 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             containerColor = Panel
         )
     }
-    if (showMembers) GroupMembersDialog(group = liveGroup, onDismiss = { showMembers = false })
+    if (showMembers) GroupMembersDialog(group = liveGroup, onDismiss = { showMembers = false }, onLeft = { showMembers = false; onBack() })
 }
 
 @Composable
-fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
-    var profiles by remember(group.id) { mutableStateOf(emptyMap<String, WisalPublicProfile>()) }
+fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit, onLeft: () -> Unit = {}) {
+    var profiles by remember(group.id) { mutableStateOf(emptyMap<String, WisalPublicProfile>())
     val admins = remember(group.id) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(group.admins.ifEmpty { listOf(group.createdBy) }) } }
     var loading by remember(group.id) { mutableStateOf(true) }
     var adminFeedback by remember { mutableStateOf("") }
+    var memberPendingRemoval by remember { mutableStateOf<String?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var groupActionBusy by remember { mutableStateOf(false) }
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     LaunchedEffect(group.id, group.members) {
         val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -1638,6 +1641,49 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
         }
         profiles = found
         loading = false
+    }
+    if (memberPendingRemoval != null) {
+        val targetUid = memberPendingRemoval!!
+        AlertDialog(
+            onDismissRequest = { if (!groupActionBusy) memberPendingRemoval = null },
+            title = { Text("إزالة عضو", color = Ink) },
+            text = { Text("هل تريد إزالة هذا العضو من المجموعة؟ لن يتمكن من قراءة الرسائل الجديدة.", color = Muted) },
+            confirmButton = {
+                TextButton(enabled = !groupActionBusy, onClick = {
+                    groupActionBusy = true
+                    WisalMessaging.removeGroupMember(group.id, targetUid) { ok, problem ->
+                        groupActionBusy = false
+                        memberPendingRemoval = null
+                        adminFeedback = if (ok) "تمت إزالة العضو من المجموعة." else (problem ?: "تعذرت إزالة العضو.")
+                    }
+                }) { Text(if (groupActionBusy) "جارٍ التنفيذ…" else "إزالة", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupActionBusy, onClick = { memberPendingRemoval = null }) { Text("إلغاء", color = Muted) }
+            },
+            containerColor = Color.White
+        )
+    }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { if (!groupActionBusy) confirmLeave = false },
+            title = { Text("مغادرة المجموعة", color = Ink) },
+            text = { Text("ستختفي المجموعة من قائمتك ولن تتمكن من متابعة رسائلها الجديدة.", color = Muted) },
+            confirmButton = {
+                TextButton(enabled = !groupActionBusy, onClick = {
+                    groupActionBusy = true
+                    WisalMessaging.leaveGroup(group.id) { ok, problem ->
+                        groupActionBusy = false
+                        confirmLeave = false
+                        if (ok) onLeft() else adminFeedback = problem ?: "تعذرت مغادرة المجموعة."
+                    }
+                }) { Text(if (groupActionBusy) "جارٍ التنفيذ…" else "مغادرة", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupActionBusy, onClick = { confirmLeave = false }) { Text("إلغاء", color = Muted) }
+            },
+            containerColor = Color.White
+        )
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1668,6 +1714,20 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
                                         } else adminFeedback = problem ?: "تعذر تحديث الصلاحية."
                                     }
                                 }) { Text(if (memberId in admins) "إلغاء الإشراف" else "تعيين مشرف", color = Navy2, fontSize = 10.sp) }
+                            }
+                            if ((myUid == group.createdBy || myUid in group.admins) &&
+                                memberId != group.createdBy && memberId != myUid
+                            ) {
+                                TextButton(
+                                    enabled = !groupActionBusy,
+                                    onClick = { memberPendingRemoval = memberId }
+                                ) { Text("إزالة", color = Color(0xFFB3261E), fontSize = 10.sp) }
+                            }
+                            if (memberId == myUid && myUid != group.createdBy) {
+                                TextButton(
+                                    enabled = !groupActionBusy,
+                                    onClick = { confirmLeave = true }
+                                ) { Text("مغادرة المجموعة", color = Color(0xFFB3261E), fontSize = 10.sp) }
                             }
                         }
                         HorizontalDivider(color = Color(0xFFE9EEEB))
