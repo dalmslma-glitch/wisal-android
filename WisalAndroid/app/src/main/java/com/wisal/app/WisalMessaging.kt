@@ -484,6 +484,57 @@ object WisalMessaging {
         }
     }
 
+    fun editDirectMessage(otherUid: String, messageId: String, newText: String, onResult: (Boolean, String?) -> Unit) {
+        val me = auth.currentUser?.uid ?: run { onResult(false, "سجّل الدخول أولاً."); return }
+        val clean = newText.trim()
+        if (clean.isBlank() || clean.length > 10_000) {
+            onResult(false, "يجب أن يتراوح نص الرسالة بين حرف واحد و10,000 حرف.")
+            return
+        }
+        db.collection("chats").document(chatId(otherUid)).collection("messages").document(messageId)
+            .update(mapOf("text" to clean, "editedAt" to FieldValue.serverTimestamp()))
+            .addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر تعديل الرسالة. قد تكون انتهت مهلة التعديل أو لا تملك صلاحية ذلك.") }
+    }
+
+    fun deleteDirectMessage(otherUid: String, messageId: String, onResult: (Boolean, String?) -> Unit) {
+        if (auth.currentUser == null) {
+            onResult(false, "سجّل الدخول أولاً.")
+            return
+        }
+        db.collection("chats").document(chatId(otherUid)).collection("messages").document(messageId)
+            .delete()
+            .addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر حذف الرسالة.") }
+    }
+
+    fun editGroupMessage(groupId: String, messageId: String, newText: String, onResult: (Boolean, String?) -> Unit) {
+        if (auth.currentUser == null) {
+            onResult(false, "سجّل الدخول أولاً.")
+            return
+        }
+        val clean = newText.trim()
+        if (clean.isBlank() || clean.length > 10_000) {
+            onResult(false, "يجب أن يتراوح نص الرسالة بين حرف واحد و10,000 حرف.")
+            return
+        }
+        db.collection("groups").document(groupId).collection("messages").document(messageId)
+            .update(mapOf("text" to clean, "editedAt" to FieldValue.serverTimestamp()))
+            .addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر تعديل الرسالة. قد تكون انتهت مهلة التعديل أو لا تملك صلاحية ذلك.") }
+    }
+
+    fun deleteGroupMessage(groupId: String, messageId: String, onResult: (Boolean, String?) -> Unit) {
+        if (auth.currentUser == null) {
+            onResult(false, "سجّل الدخول أولاً.")
+            return
+        }
+        db.collection("groups").document(groupId).collection("messages").document(messageId)
+            .delete()
+            .addOnSuccessListener { onResult(true, null) }
+            .addOnFailureListener { onResult(false, it.localizedMessage ?: "تعذر حذف رسالة المجموعة.") }
+    }
+
     fun createStatus(
         uri: Uri,
         mimeType: String,
