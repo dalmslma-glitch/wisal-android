@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.widget.Toast
 import android.widget.VideoView
+import android.widget.MediaController
 import android.os.Build
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -1350,6 +1351,9 @@ fun WisalStatusViewer(status: WisalStatus, onDismiss: () -> Unit) {
                         factory = { viewContext ->
                             VideoView(viewContext).apply {
                                 setBackgroundColor(android.graphics.Color.BLACK)
+                                val controller = MediaController(viewContext)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
                                 setVideoURI(Uri.parse(status.mediaUrl))
                                 setOnPreparedListener { player ->
                                     player.isLooping = true
