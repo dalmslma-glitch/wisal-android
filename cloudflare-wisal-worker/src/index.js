@@ -111,6 +111,24 @@ async function firestoreRequestWithToken(token, path, method = "GET", body = nul
   if (!response.ok) throw new Error("تعذر الوصول إلى Firestore.");
   return response.status === 204 ? {} : await response.json();
 }
+async function firestoreBatchGetWithToken(token, paths) {
+  if (!Array.isArray(paths) || paths.length === 0) return [];
+  const response = await fetch(
+    "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents:batchGet",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({
+        documents: paths.map(path =>
+          "projects/" + PROJECT_ID + "/databases/(default)/documents/" + path
+        )
+      })
+    }
+  );
+  if (!response.ok) throw new Error("تعذر قراءة رموز إشعارات أعضاء المجموعة.");
+  const result = await response.json();
+  return Array.isArray(result) ? result : [];
+}
 function firestoreString(value) { return { stringValue: String(value) }; }
 
 async function emailVerificationRequest(env, action, email, code = "") {
@@ -305,17 +323,21 @@ export default {
         const body = await request.json();
         const groupId = String(body.groupId || "");
         const messageId = String(body.messageId || "");
-        if (!/^[A-Za-z0-9_-]{1,128}$/.test(groupId) || !/^[A-Za-z0-9]{20}$/.test(messageId)) {
+        const offset = Number(body.offset || 0);
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(groupId) ||
+            !/^[A-Za-z0-9]{20}$/.test(messageId) ||
+            !Number.isInteger(offset) || offset < 0 || offset > 99) {
           return json({ error: "بيانات إشعار المجموعة غير صالحة." }, 400);
         }
 
-        // Use one service-account access token for this request, including all recipient lookups.
+        // Keep every invocation below the free Worker subrequest ceiling:
+        // validate the sender/message, batch-read up to 30 user tokens, then send at most 30 FCM messages.
         const accessToken = await firestoreAccessToken(env);
         const groupDoc = await firestoreRequestWithToken(accessToken, "groups/" + groupId);
         const groupFields = groupDoc?.fields || {};
         const memberUids = (groupFields.members?.arrayValue?.values || [])
           .map(item => item.stringValue)
-          .filter(Boolean);
+          .filter(uid => uid && /^[A-Za-z0-9_-]{1,128}$/.test(uid));
         if (!groupDoc || !memberUids.includes(claims.sub)) {
           return json({ error: "أنت لست عضواً في هذه المجموعة." }, 403);
         }
@@ -331,16 +353,21 @@ export default {
         const senderName = senderDoc?.fields?.displayName?.stringValue || "مستخدم وصال";
         const groupName = groupFields.name?.stringValue || "مجموعة وصال";
         const recipientUids = [...new Set(memberUids.filter(uid => uid !== claims.sub))].slice(0, 99);
+        const pageUids = recipientUids.slice(offset, offset + 30);
+        const nextOffset = offset + pageUids.length < recipientUids.length
+          ? offset + pageUids.length
+          : null;
 
-        const recipients = await Promise.all(recipientUids.map(async uid => {
-          const userDoc = await firestoreRequestWithToken(accessToken, "users/" + uid)
-            .catch(() => null);
-          return { uid, token: userDoc?.fields?.fcmToken?.stringValue || "" };
-        }));
-        const tokens = [...new Set(recipients.map(item => item.token).filter(Boolean))];
-        if (tokens.length === 0) {
-          return json({ status: "skipped", reason: "no_member_tokens", members: recipientUids.length }, 200);
+        if (pageUids.length === 0) {
+          return json({ status: "sent", sent: 0, failed: 0, nextOffset: null });
         }
+
+        const userDocs = await firestoreBatchGetWithToken(
+          accessToken, pageUids.map(uid => "users/" + uid)
+        );
+        const tokens = [...new Set(userDocs
+          .map(item => item?.found?.fields?.fcmToken?.stringValue || "")
+          .filter(Boolean))];
 
         const outcomes = await Promise.all(tokens.map(async token => {
           const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + PROJECT_ID + "/messages:send", {
@@ -374,9 +401,19 @@ export default {
         const sentCount = outcomes.filter(item => item.ok).length;
         const failedCount = outcomes.length - sentCount;
         if (sentCount === 0 && failedCount > 0) {
-          return json({ error: "تعذر إرسال إشعارات أعضاء المجموعة.", fcmStatus: outcomes[0]?.status || 502 }, 502);
+          return json({
+            error: "تعذر إرسال إشعارات أعضاء المجموعة.",
+            fcmStatus: outcomes[0]?.status || 502,
+            nextOffset
+          }, 502);
         }
-        return json({ status: "sent", sent: sentCount, failed: failedCount, recipients: tokens.length });
+        return json({
+          status: tokens.length ? "sent" : "skipped",
+          sent: sentCount,
+          failed: failedCount,
+          recipients: pageUids.length,
+          nextOffset
+        });
       }
 
       if (request.method === "POST" && url.pathname === "/v1/contacts/register") {
