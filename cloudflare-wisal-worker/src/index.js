@@ -371,7 +371,8 @@ export default {
           return json({ error: "الرسالة غير موجودة أو لا تخص حسابك." }, 403);
         }
         const messageCreatedAt = Number(messageDoc.fields?.createdAt?.integerValue || 0);
-        if (!messageCreatedAt || messageCreatedAt > Date.now() + 60_000 ||
+        if (!Number.isSafeInteger(messageCreatedAt) || messageCreatedAt <= 0 ||
+            messageCreatedAt > Date.now() + 60_000 ||
             Date.now() - messageCreatedAt > 15 * 60 * 1000) {
           return json({ error: "انتهت صلاحية طلب إشعار هذه الرسالة." }, 409);
         }
