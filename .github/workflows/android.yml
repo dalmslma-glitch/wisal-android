@@ -39,8 +39,8 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Check Cloudflare Worker JavaScript syntax
-        run: node --experimental-default-type=module --check cloudflare-wisal-worker/src/index.js
+      - name: Validate Cloudflare Worker bundle
+        run: npx --yes wrangler@4 deploy --dry-run --config cloudflare-wisal-worker/wrangler.toml
 
       - name: Build WISAL debug APK
         run: gradle --no-daemon -p WisalAndroid :app:assembleDebug
