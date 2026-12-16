@@ -142,7 +142,7 @@ object WisalMessaging {
             .addOnSuccessListener { snapshot ->
                 if (snapshot.exists()) {
                     val members = snapshot.get("members") as? List<*>
-                    if (members?.contains(me) == true && members.contains(otherUid)) {
+                    if (members != null && members.contains(me) && members.contains(otherUid)) {
                         onReady()
                     } else {
                         onError("لا تملك صلاحية فتح هذه المحادثة.")
