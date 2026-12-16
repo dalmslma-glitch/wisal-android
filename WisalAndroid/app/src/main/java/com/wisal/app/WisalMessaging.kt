@@ -546,7 +546,14 @@ object WisalMessaging {
                             check.disconnect()
                             val checkJson = JSONObject(checkBody)
                             if (checkCode !in 200..299) {
-                                "تعذر فحص صلاحيات التخزين (HTTP $checkCode)."
+                                val reason = checkJson.optString("reason")
+                                val missing = checkJson.optJSONArray("missingSecrets")
+                                if (reason == "missing_storage_secrets" && missing != null) {
+                                    val names = (0 until missing.length()).map { missing.optString(it) }.filter { it.isNotBlank() }
+                                    "الخادم لا يرى متغيرات التخزين التالية في بيئة التشغيل: ${names.joinToString(", ")}. أضفها إلى Production Secrets في خدمة Worker النشطة."
+                                } else {
+                                    "تعذر فحص صلاحيات التخزين (HTTP $checkCode)${if (reason.isNotBlank()) "؛ السبب: $reason" else ""}."
+                                }
                             } else {
                                 val capabilities = checkJson.optJSONObject("capabilities")
                                 buildList {
