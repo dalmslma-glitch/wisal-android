@@ -280,16 +280,6 @@ async function b2NativeUpload(env, key, mime, bytes) {
 }
 
 function storageClient(env) {
-  if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
-    throw new Error("إعدادات التخزين غير مكتملة على الخادم.");
-  }
-  return new AwsClient({
-    accessKeyId: env.B2_KEY_ID,
-    secretAccessKey: env.B2_APPLICATION_KEY,
-    service: "s3",
-    region: REGION
-  });
-}
 function objectUrl(bucket, key) {
   const safeKey = key.split("/").map(encodeURIComponent).join("/");
   return new URL(`/${encodeURIComponent(bucket)}/${safeKey}`, S3_ENDPOINT);
