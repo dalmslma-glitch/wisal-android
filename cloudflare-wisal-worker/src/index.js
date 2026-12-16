@@ -204,9 +204,6 @@ async function b2NativeUpload(env, key, mime, bytes) {
     "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
     "Basic " + basic
   );
-  const apiUrl = account.apiInfo?.storageApi?.apiUrl;
-  const accountId = account.accountId;
-  const authToken = account.authorizationToken;
   const storageApi = account.apiInfo?.storageApi || {};
   const apiUrl = storageApi.apiUrl;
   const accountId = account.accountId;
