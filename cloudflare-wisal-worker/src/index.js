@@ -702,6 +702,60 @@ export default {
         return json({ reply });
       }
 
+      if (request.method === "GET" && url.pathname === "/v1/media/diagnostics") {
+        await verifyFirebaseToken(request);
+        if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
+          return json({ status: "blocked", reason: "missing_storage_secrets" }, 503);
+        }
+        const basic = btoa(env.B2_KEY_ID + ":" + env.B2_APPLICATION_KEY);
+        let account;
+        try {
+          account = await b2NativeRequest(
+            "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
+            "Basic " + basic
+          );
+        } catch (error) {
+          return json({
+            status: "blocked",
+            reason: error?.b2Code || "b2_authorization_failed",
+            httpStatus: error?.b2Status || 502
+          }, 502);
+        }
+        const storageApi = account.apiInfo?.storageApi || {};
+        const allowed = storageApi.allowed || {};
+        const capabilities = Array.isArray(allowed.capabilities) ? allowed.capabilities : [];
+        let bucket = (allowed.buckets || []).find(item => item.name === env.B2_BUCKET_NAME);
+        if (!bucket && capabilities.includes("listBuckets")) {
+          try {
+            const listed = await b2NativeRequest(
+              storageApi.apiUrl + "/b2api/v4/b2_list_buckets",
+              account.authorizationToken,
+              { accountId: account.accountId, bucketName: env.B2_BUCKET_NAME }
+            );
+            const found = (listed.buckets || []).find(item => item.bucketName === env.B2_BUCKET_NAME);
+            if (found) bucket = { id: found.bucketId, name: found.bucketName };
+          } catch {
+            // The diagnostic response below reports the unresolved bucket without leaking B2 details.
+          }
+        }
+        const prefix = allowed.namePrefix || "";
+        const prefixAllowsMedia = !prefix || "chat-media/".startsWith(prefix);
+        const hasWrite = capabilities.includes("writeFiles");
+        const hasRead = capabilities.includes("readFiles");
+        const bucketResolved = Boolean(bucket?.id);
+        return json({
+          status: hasWrite && hasRead && bucketResolved && prefixAllowsMedia ? "ready" : "blocked",
+          bucketConfigured: Boolean(env.B2_BUCKET_NAME),
+          bucketAuthorized: bucketResolved,
+          bucketNameMatches: bucket?.name === env.B2_BUCKET_NAME,
+          capabilities: { writeFiles: hasWrite, readFiles: hasRead },
+          prefixAllowsMedia,
+          allowedPrefix: prefix || null,
+          uploadReady: hasWrite && bucketResolved && prefixAllowsMedia,
+          downloadReady: hasRead && bucketResolved && prefixAllowsMedia
+        });
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/media-upload") {
         const uid = (await verifyFirebaseToken(request)).sub;
         const mime = String(request.headers.get("Content-Type") || "application/octet-stream")
