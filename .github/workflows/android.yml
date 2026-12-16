@@ -39,6 +39,9 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Install Cloudflare Worker dependencies
+        run: npm install --prefix cloudflare-wisal-worker --no-audit --no-fund
+
       - name: Validate Cloudflare Worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --config cloudflare-wisal-worker/wrangler.toml
 
