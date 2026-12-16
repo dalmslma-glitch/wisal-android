@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import coil.ImageLoader
+import coil.request.ImageRequest
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
@@ -85,6 +86,54 @@ private val WallpaperNames = listOf("أبيض هادئ", "أخضر لطيف", "�
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "", val phoneNumber: String = "")
 data class PhoneContact(val name: String, val number: String)
+
+private fun downloadWisalMedia(
+    context: android.content.Context,
+    mediaUrl: String,
+    fileName: String,
+    onError: (String) -> Unit
+) {
+    val parsed = Uri.parse(mediaUrl)
+    if (parsed.scheme != "https" || parsed.host != "wisal-android.dalmslma.workers.dev") {
+        onError("رابط الملف غير صالح.")
+        return
+    }
+    val user = FirebaseAuth.getInstance().currentUser
+    if (user == null) {
+        onError("سجّل الدخول أولاً لتنزيل الملف.")
+        return
+    }
+    user.getIdToken(false).addOnSuccessListener { result ->
+        val token = result.token
+        if (token.isNullOrBlank()) {
+            onError("تعذر التحقق من الحساب لتنزيل الملف.")
+            return@addOnSuccessListener
+        }
+        runCatching {
+            val safeName = fileName.ifBlank { "wisal-file" }
+                .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+            val request = android.app.DownloadManager.Request(parsed)
+                .addRequestHeader("Authorization", "Bearer $token")
+                .setTitle(safeName)
+                .setDescription("تنزيل ملف من وصال")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
+                .setDestinationInExternalFilesDir(
+                    context,
+                    android.os.Environment.DIRECTORY_DOWNLOADS,
+                    safeName
+                )
+            val manager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(context, "بدأ تنزيل الملف. ستجد إشعاراً عند اكتماله.", Toast.LENGTH_LONG).show()
+        }.onFailure {
+            onError(it.localizedMessage ?: "تعذر بدء تنزيل الملف.")
+        }
+    }.addOnFailureListener {
+        onError(it.localizedMessage ?: "تعذر التحقق من الحساب لتنزيل الملف.")
+    }
+}
 data class WisalNotificationTarget(
     val type: String,
     val chatId: String = "",
@@ -544,7 +593,7 @@ fun AvatarFor(name: String, size: Int = 48, photoUrl: String = "") {
     }
     Box(Modifier.size(size.dp).background(Gold, CircleShape).padding(2.dp), contentAlignment = Alignment.Center) {
         when {
-            photoUrl.isNotBlank() -> AsyncImage(model = photoUrl, contentDescription = "صورة $name", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+            photoUrl.isNotBlank() -> WisalMediaImage(photoUrl, "صورة $name", Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
             asset.isNotBlank() -> WisalPosterImage(asset, Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
             else -> Box(Modifier.fillMaxSize().background(Color(0xFF263D46), CircleShape), contentAlignment = Alignment.Center) {
                 Text(name.trim().take(1).ifBlank { "و" }, color = Color.White, fontSize = (size * 0.42f).sp, fontWeight = FontWeight.Bold)
@@ -852,18 +901,16 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                 if (item.type == "audio" && item.mediaUrl.isNotBlank()) {
                                     WisalAudioMessage(item.mediaUrl, mine)
                                 } else if (item.type == "image" && item.mediaUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = item.mediaUrl,
-                                        imageLoader = gifImageLoader,
+                                    WisalMediaImage(
+                                        mediaUrl = item.mediaUrl,
                                         contentDescription = "صورة مرسلة",
                                         modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)),
                                         contentScale = ContentScale.Fit,
+                                        imageLoader = gifImageLoader
                                     )
                                 } else if (item.mediaUrl.isNotBlank()) {
                                     TextButton(onClick = {
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW).setData(android.net.Uri.parse(item.mediaUrl)))
-                                        }.onFailure { sendError = "لا يوجد تطبيق مناسب لفتح هذا المرفق." }
+                                        downloadWisalMedia(context, item.mediaUrl, item.fileName.ifBlank { "wisal-file" }) { sendError = it }
                                     }) {
                                         Icon(Icons.Default.AttachFile, null, tint = Gold)
                                         Text(item.fileName.ifBlank { item.text }, color = Ink)
@@ -1272,10 +1319,61 @@ fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun WisalMediaImage(
+    mediaUrl: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    imageLoader: ImageLoader? = null
+) {
+    val context = LocalContext.current
+    var request by remember(mediaUrl) { mutableStateOf<ImageRequest?>(null) }
+    LaunchedEffect(mediaUrl) {
+        request = null
+        val token = runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+        if (!token.isNullOrBlank()) {
+            request = ImageRequest.Builder(context)
+                .data(mediaUrl)
+                .setHeader("Authorization", "Bearer $token")
+                .crossfade(true)
+                .build()
+        }
+    }
+    val authorizedRequest = request
+    if (authorizedRequest != null) {
+        if (imageLoader == null) {
+            AsyncImage(
+                model = authorizedRequest,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = contentScale
+            )
+        } else {
+            AsyncImage(
+                model = authorizedRequest,
+                imageLoader = imageLoader,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = contentScale
+            )
+        }
+    }
+}
+
+@Composable
 fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
+    val context = LocalContext.current
     var player by remember(mediaUrl) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(mediaUrl) { mutableStateOf(false) }
     var loading by remember(mediaUrl) { mutableStateOf(false) }
+    var mediaAuthToken by remember(mediaUrl) { mutableStateOf<String?>(null) }
+    LaunchedEffect(mediaUrl) {
+        mediaAuthToken = runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+    }
     DisposableEffect(mediaUrl) {
         onDispose { runCatching { player?.release() }; player = null }
     }
@@ -1285,7 +1383,7 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = {
+        IconButton(enabled = mediaAuthToken != null || player != null, onClick = {
             val current = player
             if (current != null && playing) {
                 runCatching { current.pause() }
@@ -1312,7 +1410,11 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
                     true
                 }
                 runCatching {
-                    created.setDataSource(mediaUrl)
+                    created.setDataSource(
+                        context,
+                        Uri.parse(mediaUrl),
+                        mapOf("Authorization" to "Bearer ${mediaAuthToken}")
+                    )
                     created.prepareAsync()
                 }.onFailure {
                     loading = false
@@ -1437,8 +1539,8 @@ fun StatusPage() {
                     ) {
                         Box(Modifier.size(58.dp).background(Color(0xFFE5F3EA), CircleShape).padding(3.dp), contentAlignment = Alignment.Center) {
                             if (status.type == "image") {
-                                AsyncImage(
-                                    model = status.mediaUrl,
+                                WisalMediaImage(
+                                    mediaUrl = status.mediaUrl,
                                     contentDescription = "حالة صورة",
                                     modifier = Modifier.fillMaxSize().clip(CircleShape),
                                     contentScale = ContentScale.Crop
@@ -1476,6 +1578,14 @@ fun StatusPage() {
 
 @Composable
 fun WisalStatusViewer(status: WisalStatus, onDismiss: () -> Unit) {
+    var mediaHeaders by remember(status.mediaUrl) { mutableStateOf<Map<String, String>?>(null) }
+    LaunchedEffect(status.mediaUrl) {
+        mediaHeaders = null
+        val token = runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+        if (!token.isNullOrBlank()) mediaHeaders = mapOf("Authorization" to "Bearer $token")
+    }
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth()
@@ -1505,26 +1615,30 @@ fun WisalStatusViewer(status: WisalStatus, onDismiss: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 if (status.type == "video") {
-                    AndroidView(
-                        factory = { viewContext ->
-                            VideoView(viewContext).apply {
-                                setBackgroundColor(android.graphics.Color.BLACK)
-                                val controller = MediaController(viewContext)
-                                controller.setAnchorView(this)
-                                setMediaController(controller)
-                                setVideoURI(Uri.parse(status.mediaUrl))
-                                setOnPreparedListener { player ->
-                                    player.isLooping = true
-                                    start()
+                    if (mediaHeaders == null) {
+                        CircularProgressIndicator(color = Color.White)
+                    } else {
+                        AndroidView(
+                            factory = { viewContext ->
+                                VideoView(viewContext).apply {
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    val controller = MediaController(viewContext)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setVideoURI(Uri.parse(status.mediaUrl), mediaHeaders!!)
+                                    setOnPreparedListener { player ->
+                                        player.isLooping = true
+                                        start()
+                                    }
                                 }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-                        onRelease = { view -> runCatching { view.stopPlayback() } }
-                    )
+                            },
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                            onRelease = { view -> runCatching { view.stopPlayback() } }
+                        )
+                    }
                 } else {
-                    AsyncImage(
-                        model = status.mediaUrl,
+                    WisalMediaImage(
+                        mediaUrl = status.mediaUrl,
                         contentDescription = "حالة",
                         modifier = Modifier.fillMaxWidth().fillMaxHeight(),
                         contentScale = ContentScale.Fit
@@ -1839,15 +1953,14 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                             if (msg.type == "audio" && msg.mediaUrl.isNotBlank()) {
                                 WisalAudioMessage(msg.mediaUrl, mine)
                             } else if (msg.type == "image" && msg.mediaUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = msg.mediaUrl, imageLoader = gifImageLoader, contentDescription = "صورة في المجموعة",
+                                WisalMediaImage(
+                                    mediaUrl = msg.mediaUrl, contentDescription = "صورة في المجموعة",
                                     modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 300.dp).clip(RoundedCornerShape(10.dp)),
-                                    contentScale = ContentScale.Fit
+                                    contentScale = ContentScale.Fit, imageLoader = gifImageLoader
                                 )
                             } else if (msg.mediaUrl.isNotBlank()) {
                                 TextButton(onClick = {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setData(android.net.Uri.parse(msg.mediaUrl))) }
-                                        .onFailure { error = "لا يوجد تطبيق مناسب لفتح هذا المرفق." }
+                                    downloadWisalMedia(context, msg.mediaUrl, msg.fileName.ifBlank { "wisal-file" }) { error = it }
                                 }) {
                                     Icon(Icons.Default.AttachFile, null, tint = Gold)
                                     Text(msg.fileName.ifBlank { msg.text }, color = Ink)
