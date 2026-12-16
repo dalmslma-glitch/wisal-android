@@ -297,6 +297,13 @@ export default {
         if (!messageDoc || messageDoc.fields?.senderId?.stringValue !== claims.sub) {
           return json({ error: "الرسالة غير موجودة أو لا تخص حسابك." }, 403);
         }
+        // Reject replayed push requests for old or future-dated messages.
+        const messageCreatedAt = Number(messageDoc.fields?.createdAt?.integerValue || 0);
+        if (!Number.isSafeInteger(messageCreatedAt) || messageCreatedAt <= 0 ||
+            messageCreatedAt > Date.now() + 60_000 ||
+            Date.now() - messageCreatedAt > 15 * 60 * 1000) {
+          return json({ error: "انتهت صلاحية طلب إشعار هذه الرسالة." }, 409);
+        }
         const receiver = await firestoreRequest(env, "users/" + receiverUid);
         const receiverToken = receiver?.fields?.fcmToken?.stringValue || "";
         if (!receiverToken) return json({ status: "skipped", reason: "no_receiver_token" }, 200);
