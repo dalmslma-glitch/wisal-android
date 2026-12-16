@@ -40,7 +40,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Check Cloudflare Worker JavaScript syntax
-        run: node --check cloudflare-wisal-worker/src/index.js
+        run: node --input-type=module --check < cloudflare-wisal-worker/src/index.js
 
       - name: Build WISAL debug APK
         run: gradle --no-daemon -p WisalAndroid :app:assembleDebug
