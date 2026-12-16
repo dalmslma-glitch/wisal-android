@@ -533,7 +533,31 @@ object WisalMessaging {
                             if (storageCode.isNotBlank()) append(" (رمز التخزين: $storageCode)")
                             if (storageDetail.isNotBlank()) append(" - $storageDetail")
                         }
-                        throw Exception((reason ?: "تعذر رفع الملف إلى التخزين (HTTP $uploadCode).") + diagnostic)
+                        val readiness = runCatching {
+                            val check = (URL("$MEDIA_WORKER_BASE_URL/v1/media/diagnostics").openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                connectTimeout = 15000
+                                readTimeout = 20000
+                                setRequestProperty("Authorization", "Bearer ${token.token}")
+                            }
+                            val checkCode = check.responseCode
+                            val checkBody = (if (checkCode in 200..299) check.inputStream else check.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            check.disconnect()
+                            val checkJson = JSONObject(checkBody)
+                            if (checkCode !in 200..299) {
+                                "تعذر فحص صلاحيات التخزين (HTTP $checkCode)."
+                            } else {
+                                val capabilities = checkJson.optJSONObject("capabilities")
+                                buildList {
+                                    if (!checkJson.optBoolean("bucketAuthorized")) add("مفتاح B2 غير مربوط بحاوية wisal-media-storage.")
+                                    if (capabilities?.optBoolean("writeFiles") != true) add("مفتاح B2 يحتاج صلاحية writeFiles للرفع.")
+                                    if (capabilities?.optBoolean("readFiles") != true) add("مفتاح B2 يحتاج صلاحية readFiles لعرض الملفات.")
+                                    if (!checkJson.optBoolean("prefixAllowsMedia")) add("قيد اسم الملفات يجب أن يسمح بالبادئة chat-media/.")
+                                }.takeIf { it.isNotEmpty() }?.joinToString(" ") ?: "صلاحيات B2 والحاوية والبادئة تبدو صحيحة."
+                            }
+                        }.getOrNull()?.let { " فحص التخزين: $it" }.orEmpty()
+                        throw Exception((reason ?: "تعذر رفع الملف إلى التخزين (HTTP $uploadCode).") + diagnostic + readiness)
                     }
                     val mediaUrl = JSONObject(uploadText).optString("mediaUrl")
                     if (mediaUrl.isBlank()) throw Exception("تم رفع الملف لكن لم يصل رابط التخزين من الخادم.")
