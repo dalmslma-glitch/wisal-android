@@ -703,7 +703,7 @@ export default {
       }
 
       if (request.method === "GET" && url.pathname === "/v1/media/diagnostics") {
-        await verifyFirebaseToken(request);
+        const claims = await verifyFirebaseToken(request);
         if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
           return json({ status: "blocked", reason: "missing_storage_secrets" }, 503);
         }
@@ -739,7 +739,8 @@ export default {
           }
         }
         const prefix = allowed.namePrefix || "";
-        const prefixAllowsMedia = !prefix || "chat-media/".startsWith(prefix);
+        const userMediaPrefix = "chat-media/" + claims.sub + "/";
+        const prefixAllowsMedia = !prefix || userMediaPrefix.startsWith(prefix);
         const hasWrite = capabilities.includes("writeFiles");
         const hasRead = capabilities.includes("readFiles");
         const bucketResolved = Boolean(bucket?.id);
