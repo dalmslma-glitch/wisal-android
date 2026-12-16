@@ -375,8 +375,10 @@ fun WisalApp(
         }
     }
     LaunchedEffect(Unit) { delay(1600); showSplash = false }
-    BackHandler(enabled = selected != null || selectedGroup != null || showSettings) {
+    var showWisalAi by remember { mutableStateOf(false) }
+    BackHandler(enabled = selected != null || selectedGroup != null || showSettings || showWisalAi) {
         when {
+            showWisalAi -> showWisalAi = false
             showSettings -> showSettings = false
             selected != null -> selected = null
             selectedGroup != null -> selectedGroup = null
@@ -394,6 +396,13 @@ fun WisalApp(
                 GroupChatScreen(group = selectedGroup!!, onBack = { selectedGroup = null })
             } else {
                 Scaffold(
+                    floatingActionButton = {
+                        FloatingActionButton(
+                            onClick = { showWisalAi = true },
+                            containerColor = Gold,
+                            contentColor = Color.White
+                        ) { Text("🐦", fontSize = 22.sp) }
+                    },
                     containerColor = Cream,
                     bottomBar = {
                         NavigationBar(modifier = Modifier.navigationBarsPadding(), containerColor = Color.White, contentColor = Ink) {
@@ -433,6 +442,7 @@ fun WisalApp(
                     }
                 }
                 if (showSettings) WisalSettingsDialog(onDismiss = { showSettings = false }, onSignOut = onSignOut)
+                if (showWisalAi) WisalAiAssistantDialog(onDismiss = { showWisalAi = false })
             }
         }
     }
