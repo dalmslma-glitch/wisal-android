@@ -97,7 +97,6 @@ fun WisalAiAssistantDialog(onDismiss: () -> Unit) {
                             if (question.isNotEmpty()) {
                                 draft = ""
                                 error = ""
-                                val priorHistory = lines.toList()
                                 lines.add(WisalAiLine("user", question))
                                 busy = true
                                 scope.launch {
