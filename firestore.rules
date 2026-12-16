@@ -22,9 +22,11 @@ service cloud.firestore {
       allow create, update: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.uid == userId
-        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'username', 'usernameLower', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'username', 'usernameLower', 'updatedAt', 'isOnline', 'lastSeenAt'])
         && (!('username' in request.resource.data) || request.resource.data.username is string)
-        && (!('usernameLower' in request.resource.data) || request.resource.data.usernameLower is string);
+        && (!('usernameLower' in request.resource.data) || request.resource.data.usernameLower is string)
+        && (!('isOnline' in request.resource.data) || request.resource.data.isOnline is bool)
+        && (!('lastSeenAt' in request.resource.data) || request.resource.data.lastSeenAt is timestamp);
       allow delete: if signedIn() && request.auth.uid == userId;
     }
 
