@@ -222,7 +222,12 @@ service cloud.firestore {
         && request.resource.data.members[0] is string
         && request.resource.data.members[1] is string
         && !blockedEitherWay(request.resource.data.members[0], request.resource.data.members[1]);
-      allow read: if isMember(chatId);
+      // Permit a signed-in user to read a not-yet-created chat document
+      // so the client can safely check-then-create it. Existing chats remain
+      // readable only by their two members.
+      allow read: if signedIn()
+        && (!exists(/databases/$(database)/documents/chats/$(chatId))
+          || isMember(chatId));
       allow update: if isMember(chatId)
         && request.auth.uid in request.resource.data.members
         && request.resource.data.members == resource.data.members
