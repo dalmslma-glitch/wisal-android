@@ -207,7 +207,11 @@ async function b2NativeUpload(env, key, mime, bytes) {
   const apiUrl = account.apiInfo?.storageApi?.apiUrl;
   const accountId = account.accountId;
   const authToken = account.authorizationToken;
-  const allowed = account.allowed || {};
+  const storageApi = account.apiInfo?.storageApi || {};
+  const apiUrl = storageApi.apiUrl;
+  const accountId = account.accountId;
+  const authToken = account.authorizationToken;
+  const allowed = storageApi.allowed || {};
   if (!apiUrl || !accountId || !authToken) {
     throw new Error("استجابة تفويض Backblaze B2 غير مكتملة.");
   }
@@ -223,19 +227,19 @@ async function b2NativeUpload(env, key, mime, bytes) {
     error.b2Status = 401;
     throw error;
   }
-  let bucket = (allowed.buckets || []).find(item => item.name === env.B2_BUCKET_NAME);
-  if (!bucket?.id) {
+  let bucketId = (allowed.buckets || []).find(item => item.name === env.B2_BUCKET_NAME)?.id || "";
+  if (!bucketId) {
     if (!allowed.capabilities.includes("listBuckets")) {
-      throw new Error("مفتاح Backblaze لا يسمح بالتحقق من حاوية التخزين. أضف صلاحية listBuckets أو اربط المفتاح بالحاوية الصحيحة.");
+      throw new Error("مفتاح Backblaze لا يسمح بالتحقق من حاوية التخزين. اربط المفتاح بحاوية wisal-media-storage.");
     }
     const listed = await b2NativeRequest(
       apiUrl + "/b2api/v4/b2_list_buckets",
       authToken,
       { accountId, bucketName: env.B2_BUCKET_NAME }
     );
-    bucket = (listed.buckets || []).find(item => item.bucketName === env.B2_BUCKET_NAME);
+    bucketId = (listed.buckets || []).find(item => item.bucketName === env.B2_BUCKET_NAME)?.bucketId || "";
   }
-  if (!bucket?.bucketId) {
+  if (!bucketId) {
     const error = new Error("لم يعثر Backblaze على الحاوية المحددة لهذا المفتاح. تحقق من اسم wisal-media-storage ومن تقييد المفتاح.");
     error.b2Code = "bucket_not_authorized_or_missing";
     error.b2Status = 404;
@@ -250,7 +254,7 @@ async function b2NativeUpload(env, key, mime, bytes) {
       const target = await b2NativeRequest(
         apiUrl + "/b2api/v4/b2_get_upload_url",
         authToken,
-        { bucketId: bucket.bucketId }
+        { bucketId }
       );
       const uploaded = await fetch(target.uploadUrl, {
         method: "POST",
@@ -291,6 +295,91 @@ function objectUrl(bucket, key) {
   const safeKey = key.split("/").map(encodeURIComponent).join("/");
   return new URL(`/${encodeURIComponent(bucket)}/${safeKey}`, S3_ENDPOINT);
 }
+async function firestoreRunQueryWithToken(token, structuredQuery) {
+  const response = await fetch(
+    "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents:runQuery",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ structuredQuery })
+    }
+  );
+  if (!response.ok) throw new Error("تعذر التحقق من صلاحية الوصول إلى ملف وصال.");
+  return (await response.json()).filter(item => item && item.document).map(item => item.document);
+}
+
+async function firestoreCollectionQuery(token, collectionId, fieldPath, value, allDescendants = false) {
+  return firestoreRunQueryWithToken(token, {
+    from: [{ collectionId, ...(allDescendants ? { allDescendants: true } : {}) }],
+    where: {
+      fieldFilter: {
+        field: { fieldPath },
+        op: "EQUAL",
+        value: { stringValue: value }
+      }
+    },
+    limit: 10
+  });
+}
+
+async function isBlockedWithToken(token, uidA, uidB) {
+  const [aBlocksB, bBlocksA] = await Promise.all([
+    firestoreRequestWithToken(token, "users/" + uidA + "/blockedUsers/" + uidB),
+    firestoreRequestWithToken(token, "users/" + uidB + "/blockedUsers/" + uidA)
+  ]);
+  return Boolean(aBlocksB || bBlocksA);
+}
+
+async function canReadMedia(request, env, claims, key) {
+  const pieces = key.split("/");
+  if (pieces.length !== 3 || pieces[0] !== "chat-media" ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(pieces[1]) ||
+      !/^[A-Za-z0-9._-]{1,180}$/.test(pieces[2]) || pieces[2].includes("..")) {
+    return false;
+  }
+
+  const ownerUid = pieces[1];
+  if (claims.sub === ownerUid) return true;
+
+  const mediaUrl = new URL(request.url).origin + "/v1/media/" + key;
+  const token = await firestoreAccessToken(env);
+
+  const profile = await firestoreRequestWithToken(token, "publicProfiles/" + ownerUid);
+  if (profile?.fields?.photoUrl?.stringValue === mediaUrl) return true;
+
+  const statuses = await firestoreCollectionQuery(token, "statuses", "mediaUrl", mediaUrl);
+  for (const status of statuses) {
+    const fields = status.fields || {};
+    const expiresAt = Number(fields.expiresAt?.integerValue || 0);
+    if (fields.ownerUid?.stringValue === ownerUid &&
+        Number.isSafeInteger(expiresAt) && expiresAt > Date.now() &&
+        !(await isBlockedWithToken(token, claims.sub, ownerUid))) {
+      return true;
+    }
+  }
+
+  const messages = await firestoreCollectionQuery(token, "messages", "mediaUrl", mediaUrl, true);
+  for (const message of messages) {
+    const fields = message.fields || {};
+    if (fields.senderId?.stringValue !== ownerUid) continue;
+    const relativePath = String(message.name || "").split("/documents/")[1] || "";
+    const path = relativePath.split("/");
+    if (path.length !== 4 || path[2] !== "messages") continue;
+
+    if (path[0] === "chats") {
+      if (await isBlockedWithToken(token, claims.sub, ownerUid)) continue;
+      const chat = await firestoreRequestWithToken(token, "chats/" + path[1]);
+      const members = (chat?.fields?.members?.arrayValue?.values || []).map(item => item.stringValue);
+      if (members.includes(claims.sub) && members.includes(ownerUid)) return true;
+    } else if (path[0] === "groups") {
+      const group = await firestoreRequestWithToken(token, "groups/" + path[1]);
+      const members = (group?.fields?.members?.arrayValue?.values || []).map(item => item.stringValue);
+      if (members.includes(claims.sub) && members.includes(ownerUid)) return true;
+    }
+  }
+  return false;
+}
+
 function allowedMime(mime) {
   return ALLOWED_PREFIXES.some(prefix => mime.startsWith(prefix)) || ALLOWED_EXACT.has(mime);
 }
@@ -631,27 +720,36 @@ export default {
         });
       }
       if (request.method === "GET" && url.pathname.startsWith("/v1/media/")) {
+        const claims = await verifyFirebaseToken(request);
         const key = url.pathname.slice("/v1/media/".length);
-        if (!key.startsWith("chat-media/") || key.includes("..")) return json({ error: "الملف غير موجود." }, 404);
+        if (!await canReadMedia(request, env, claims, key)) {
+          return json({ error: "لا تملك صلاحية مشاهدة هذا الملف أو انتهت صلاحيته." }, 403);
+        }
+        if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
+          return json({ error: "إعدادات التخزين غير مكتملة على الخادم." }, 502);
+        }
         const basic = btoa(env.B2_KEY_ID + ":" + env.B2_APPLICATION_KEY);
         const account = await b2NativeRequest(
           "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
           "Basic " + basic
         );
-        const allowed = account.allowed || {};
+        const storageApi = account.apiInfo?.storageApi || {};
+        const allowed = storageApi.allowed || {};
         if (!allowed.capabilities?.includes("readFiles")) {
           return json({ error: "مفتاح Backblaze الحالي لا يملك صلاحية readFiles." }, 502);
         }
         if (allowed.namePrefix && !key.startsWith(allowed.namePrefix)) {
           return json({ error: "بادئة مفتاح Backblaze لا تسمح بقراءة هذا الملف." }, 502);
         }
-        const bucketAllowed = (allowed.buckets || []).some(item => item.name === env.B2_BUCKET_NAME);
-        if (Array.isArray(allowed.buckets) && allowed.buckets.length > 0 && !bucketAllowed) {
+        const buckets = allowed.buckets || [];
+        const bucketAllowed = buckets.some(item => item.name === env.B2_BUCKET_NAME);
+        if (Array.isArray(buckets) && buckets.length > 0 && !bucketAllowed) {
           return json({ error: "مفتاح Backblaze غير مربوط بحاوية wisal-media-storage." }, 502);
         }
+        if (!storageApi.downloadUrl) return json({ error: "لم يُرجع Backblaze عنوان التنزيل." }, 502);
         const encodedKey = key.split("/").map(encodeURIComponent).join("/");
         const upstream = await fetch(
-          account.apiInfo.storageApi.downloadUrl + "/file/" +
+          storageApi.downloadUrl + "/file/" +
           encodeURIComponent(env.B2_BUCKET_NAME) + "/" + encodedKey,
           {
             method: "GET",
