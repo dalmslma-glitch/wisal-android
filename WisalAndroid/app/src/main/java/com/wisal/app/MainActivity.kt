@@ -1413,7 +1413,7 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
                     created.setDataSource(
                         context,
                         Uri.parse(mediaUrl),
-                        mapOf("Authorization" to "Bearer ${mediaAuthToken}")
+                        hashMapOf("Authorization" to "Bearer ${mediaAuthToken}")
                     )
                     created.prepareAsync()
                 }.onFailure {
@@ -1578,13 +1578,13 @@ fun StatusPage() {
 
 @Composable
 fun WisalStatusViewer(status: WisalStatus, onDismiss: () -> Unit) {
-    var mediaHeaders by remember(status.mediaUrl) { mutableStateOf<Map<String, String>?>(null) }
+    var mediaHeaders by remember(status.mediaUrl) { mutableStateOf<MutableMap<String, String>?>(null) }
     LaunchedEffect(status.mediaUrl) {
         mediaHeaders = null
         val token = runCatching {
             FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
         }.getOrNull()
-        if (!token.isNullOrBlank()) mediaHeaders = mapOf("Authorization" to "Bearer $token")
+        if (!token.isNullOrBlank()) mediaHeaders = hashMapOf("Authorization" to "Bearer $token")
     }
     Dialog(onDismissRequest = onDismiss) {
         Column(
