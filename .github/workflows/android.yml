@@ -1,11 +1,21 @@
 name: Build WISAL Android APK
+# Build and validate WISAL after source updates
 
 on:
   workflow_dispatch:
   push:
     paths:
       - "WisalAndroid/**"
+      - "cloudflare-wisal-worker/**"
+      - "firestore.rules"
+      - "storage.rules"
+      - "firebase.json"
       - ".github/workflows/android.yml"
+
+# Keep only the latest build for each branch; a newer commit supersedes older APK artifacts.
+concurrency:
+  group: wisal-android-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -28,6 +38,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
+      - name: Install Cloudflare Worker dependencies
+        run: npm install --prefix cloudflare-wisal-worker --no-audit --no-fund
+
+      - name: Validate Cloudflare Worker bundle
+        run: npx --yes wrangler@4 deploy --dry-run --config cloudflare-wisal-worker/wrangler.toml
 
       - name: Build WISAL debug APK
         run: gradle --no-daemon -p WisalAndroid :app:assembleDebug
