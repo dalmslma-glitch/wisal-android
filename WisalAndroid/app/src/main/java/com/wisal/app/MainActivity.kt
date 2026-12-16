@@ -13,7 +13,11 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.widget.Toast
+import android.widget.VideoView
+import android.widget.MediaController
 import android.os.Build
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import java.net.URL
 import org.jitsi.meet.sdk.JitsiMeetActivity
 import org.jitsi.meet.sdk.JitsiMeetConferenceOptions
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import coil.ImageLoader
+import coil.request.ImageRequest
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
@@ -81,6 +86,60 @@ private val WallpaperNames = listOf("أبيض هادئ", "أخضر لطيف", "�
 
 data class Person(val name: String, val message: String, val time: String, val initials: String, val unread: Int = 0, val uid: String? = null, val photoUrl: String = "", val phoneNumber: String = "")
 data class PhoneContact(val name: String, val number: String)
+
+private fun downloadWisalMedia(
+    context: android.content.Context,
+    mediaUrl: String,
+    fileName: String,
+    onError: (String) -> Unit
+) {
+    val parsed = Uri.parse(mediaUrl)
+    if (parsed.scheme != "https" || parsed.host != "wisal-android.dalmslma.workers.dev") {
+        onError("رابط الملف غير صالح.")
+        return
+    }
+    val user = FirebaseAuth.getInstance().currentUser
+    if (user == null) {
+        onError("سجّل الدخول أولاً لتنزيل الملف.")
+        return
+    }
+    user.getIdToken(false).addOnSuccessListener { result ->
+        val token = result.token
+        if (token.isNullOrBlank()) {
+            onError("تعذر التحقق من الحساب لتنزيل الملف.")
+            return@addOnSuccessListener
+        }
+        runCatching {
+            val safeName = fileName.ifBlank { "wisal-file" }
+                .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+            val request = android.app.DownloadManager.Request(parsed)
+                .addRequestHeader("Authorization", "Bearer $token")
+                .setTitle(safeName)
+                .setDescription("تنزيل ملف من وصال")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
+                .setDestinationInExternalFilesDir(
+                    context,
+                    android.os.Environment.DIRECTORY_DOWNLOADS,
+                    safeName
+                )
+            val manager = context.getSystemService(android.content.Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(context, "بدأ تنزيل الملف. ستجد إشعاراً عند اكتماله.", Toast.LENGTH_LONG).show()
+        }.onFailure {
+            onError(it.localizedMessage ?: "تعذر بدء تنزيل الملف.")
+        }
+    }.addOnFailureListener {
+        onError(it.localizedMessage ?: "تعذر التحقق من الحساب لتنزيل الملف.")
+    }
+}
+data class WisalNotificationTarget(
+    val type: String,
+    val chatId: String = "",
+    val groupId: String = "",
+    val senderUid: String = ""
+)
 private val people = listOf(
     Person("أحمد محمد", "السلام عليكم، كيف حالك؟", "٩:٤٢ م", "أم", 2),
     Person("سارة", "أرسلت صورة", "٨:١٥ م", "س"),
@@ -89,8 +148,51 @@ private val people = listOf(
 )
 
 class MainActivity : ComponentActivity() {
+    private val pushNotificationTarget = mutableStateOf<WisalNotificationTarget?>(null)
+
+    private fun readNotificationTarget(source: Intent?): WisalNotificationTarget? {
+        // Custom foreground notification extras are prefixed; FCM's automatic
+        // background notification uses the original data keys.
+        val type = source?.getStringExtra("wisal_notification_type")
+            ?.takeIf { it.isNotBlank() }
+            ?: source?.getStringExtra("type").orEmpty()
+        if (type == "chat_message") {
+            val senderUid = source?.getStringExtra("wisal_notification_sender_uid")
+                ?.takeIf { it.isNotBlank() }
+                ?: source?.getStringExtra("senderUid").orEmpty()
+            if (senderUid.isNotBlank()) {
+                return WisalNotificationTarget(
+                    type = type,
+                    chatId = source?.getStringExtra("wisal_notification_chat_id")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: source?.getStringExtra("chatId").orEmpty(),
+                    senderUid = senderUid
+                )
+            }
+        }
+        if (type == "group_message") {
+            val groupId = source?.getStringExtra("wisal_notification_group_id")
+                ?.takeIf { it.isNotBlank() }
+                ?: source?.getStringExtra("groupId").orEmpty()
+            if (groupId.isNotBlank()) return WisalNotificationTarget(type = type, groupId = groupId)
+        }
+        return null
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pushNotificationTarget.value = readNotificationTarget(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WisalCalls.finishActiveCallOnReturn()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pushNotificationTarget.value = readNotificationTarget(intent)
         WindowCompat.setDecorFitsSystemWindows(window, true)
         // Keep Android system status/navigation bars visually separate from WISAL content.
         window.statusBarColor = android.graphics.Color.WHITE
@@ -124,18 +226,15 @@ class MainActivity : ComponentActivity() {
                         }
                         Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                     })
-                    FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-                        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
-                            com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                                .collection("users").document(uid)
-                                .set(mapOf("fcmToken" to token), com.google.firebase.firestore.SetOptions.merge())
-                        }
-                    }
                 }
             }
             if (signedIn) {
                 IncomingCallHost()
-                WisalApp(onSignOut = { FirebaseAuth.getInstance().signOut(); signedIn = false })
+                WisalApp(
+                    onSignOut = { FirebaseAuth.getInstance().signOut(); signedIn = false },
+                    notificationTarget = pushNotificationTarget.value,
+                    onNotificationHandled = { pushNotificationTarget.value = null }
+                )
             } else WisalAuthScreen(onSignedIn = { signedIn = true })
         }
     }
@@ -159,8 +258,10 @@ private fun IncomingCallHost() {
                 .setFeatureFlag("welcomepage.enabled", false)
                 .setConfigOverride("requireDisplayName", true)
                 .build()
+            WisalCalls.markActiveCall(call.id)
             JitsiMeetActivity.launch(context, options)
         } catch (error: Exception) {
+            WisalCalls.updateStatus(call.id, "missed")
             callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
         }
     }
@@ -227,12 +328,52 @@ private fun IncomingCallHost() {
 }
 
 @Composable
-fun WisalApp(onSignOut: () -> Unit) {
+fun WisalApp(
+    onSignOut: () -> Unit,
+    notificationTarget: WisalNotificationTarget? = null,
+    onNotificationHandled: () -> Unit = {}
+) {
     var tab by remember { mutableStateOf("الدردشات") }
     var selected by remember { mutableStateOf<Person?>(null) }
     var selectedGroup by remember { mutableStateOf<WisalGroup?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    LaunchedEffect(notificationTarget) {
+        val target = notificationTarget ?: return@LaunchedEffect
+        val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+        try {
+            when (target.type) {
+                "chat_message" -> {
+                    val snap = db.collection("publicProfiles").document(target.senderUid).get().await()
+                    val profile = snap.toObject(WisalPublicProfile::class.java)
+                    val name = profile?.displayName?.ifBlank { "مستخدم وصال" } ?: "مستخدم وصال"
+                    selected = Person(
+                        name, "لديك رسالة جديدة", "", name.take(2),
+                        uid = target.senderUid, photoUrl = profile?.photoUrl.orEmpty()
+                    )
+                    tab = "الدردشات"
+                }
+                "group_message" -> {
+                    val snap = db.collection("groups").document(target.groupId).get().await()
+                    val group = snap.toObject(WisalGroup::class.java)?.copy(id = target.groupId)
+                    val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+                    if (group != null && myUid in group.members) {
+                        selectedGroup = group
+                        tab = "المجموعات"
+                    } else {
+                        Toast.makeText(context, "لم تعد عضواً في هذه المجموعة.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Toast.makeText(context, error.localizedMessage ?: "تعذر فتح المحادثة من الإشعار.", Toast.LENGTH_LONG).show()
+        } finally {
+            if (notificationTarget == target) onNotificationHandled()
+        }
+    }
     LaunchedEffect(Unit) { delay(1600); showSplash = false }
     BackHandler(enabled = selected != null || selectedGroup != null || showSettings) {
         when {
@@ -452,7 +593,7 @@ fun AvatarFor(name: String, size: Int = 48, photoUrl: String = "") {
     }
     Box(Modifier.size(size.dp).background(Gold, CircleShape).padding(2.dp), contentAlignment = Alignment.Center) {
         when {
-            photoUrl.isNotBlank() -> AsyncImage(model = photoUrl, contentDescription = "صورة $name", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+            photoUrl.isNotBlank() -> WisalMediaImage(photoUrl, "صورة $name", Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
             asset.isNotBlank() -> WisalPosterImage(asset, Modifier.fillMaxSize().clip(CircleShape), ContentScale.Crop)
             else -> Box(Modifier.fillMaxSize().background(Color(0xFF263D46), CircleShape), contentAlignment = Alignment.Center) {
                 Text(name.trim().take(1).ifBlank { "و" }, color = Color.White, fontSize = (size * 0.42f).sp, fontWeight = FontWeight.Bold)
@@ -482,7 +623,12 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var firstMessageSnapshot by remember(person.uid) { mutableStateOf(true) }
     var knownMessageIds by remember(person.uid) { mutableStateOf(emptySet<String>()) }
     var sendError by remember { mutableStateOf("") }
+    var messageToEdit by remember(person.uid) { mutableStateOf<WisalMessage?>(null) }
+    var editDraft by remember(person.uid) { mutableStateOf("") }
+    var messageToDelete by remember(person.uid) { mutableStateOf<WisalMessage?>(null) }
+    var messageActionBusy by remember { mutableStateOf(false) }
     var otherTyping by remember { mutableStateOf(false) }
+    var otherBlocked by remember(person.uid) { mutableStateOf(false) }
     var localTyping by remember { mutableStateOf(false) }
     var uploadingImage by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
@@ -559,19 +705,21 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var incomingCall by remember(person.uid) { mutableStateOf<WisalCall?>(null) }
     var callError by remember { mutableStateOf("") }
     var requestedCallType by remember { mutableStateOf("audio") }
-    val launchJitsiCall: (String, String) -> Unit = { room, type ->
+    val launchJitsiCall: (WisalCall) -> Unit = { call ->
         try {
             val options = JitsiMeetConferenceOptions.Builder()
                 .setServerURL(URL("https://meet.jit.si"))
-                .setRoom(room)
-                .setAudioOnly(type == "audio")
+                .setRoom(call.room)
+                .setAudioOnly(call.type == "audio")
                 .setAudioMuted(false)
-                .setVideoMuted(type == "audio")
+                .setVideoMuted(call.type == "audio")
                 .setFeatureFlag("welcomepage.enabled", false)
                 .setConfigOverride("requireDisplayName", true)
                 .build()
+            WisalCalls.markActiveCall(call.id)
             JitsiMeetActivity.launch(context, options)
         } catch (error: Exception) {
+            WisalCalls.updateStatus(call.id, "missed")
             callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
         }
     }
@@ -584,7 +732,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             val target = person.uid
             if (target != null) {
                 WisalCalls.create(target, requestedCallType) { call, problem ->
-                    if (call != null) launchJitsiCall(call.room, call.type)
+                    if (call != null) launchJitsiCall(call)
                     else callError = problem ?: "تعذر بدء المكالمة."
                 }
             } else callError = "لا يمكن الاتصال بحساب المعاينة."
@@ -611,6 +759,20 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 onError = { sendError = it },
                 onComplete = { uploadingImage = false }
             )
+        }
+    }
+
+    DisposableEffect(person.uid) {
+        val otherUid = person.uid
+        if (otherUid == null) {
+            onDispose { }
+        } else {
+            val stop = WisalMessaging.observeBlockStatus(
+                otherUid,
+                onChange = { otherBlocked = it },
+                onError = { sendError = it }
+            )
+            onDispose { stop() }
         }
     }
 
@@ -694,9 +856,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 )
             }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showPersonProfile = true }) { Icon(Icons.Default.Info, "الملف الشخصي", tint = Gold, modifier = Modifier.size(18.dp)) }
-            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "audio"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }, enabled = person.uid != null) { Icon(Icons.Default.Call, "مكالمة صوتية", tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "audio"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }, enabled = person.uid != null && !otherBlocked) { Icon(Icons.Default.Call, "مكالمة صوتية", tint = Color.White, modifier = Modifier.size(19.dp)) }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showWallpaperPicker = true }) { Icon(Icons.Default.Wallpaper, "خلفية المحادثة", tint = Gold, modifier = Modifier.size(18.dp)) }
-            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "video"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)) }, enabled = person.uid != null) { Icon(Icons.Default.Videocam, "مكالمة فيديو", tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = { requestedCallType = "video"; callPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)) }, enabled = person.uid != null && !otherBlocked) { Icon(Icons.Default.Videocam, "مكالمة فيديو", tint = Color.White, modifier = Modifier.size(19.dp)) }
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -708,27 +870,47 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             } else {
                 items(cloudMessages, key = { it.id }) { item ->
                     val mine = item.senderId == myUid
+                    var itemActionsExpanded by remember(item.id) { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
                         Surface(
                             color = if (mine) Color(0xFFD9FDD3) else Color.White,
                             shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp)) {
+                                if (mine && person.uid != null) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        Box {
+                                            IconButton(onClick = { itemActionsExpanded = true }, modifier = Modifier.size(22.dp)) {
+                                                Icon(Icons.Default.MoreVert, contentDescription = "إجراءات الرسالة", tint = Muted, modifier = Modifier.size(17.dp))
+                                            }
+                                            DropdownMenu(expanded = itemActionsExpanded, onDismissRequest = { itemActionsExpanded = false }) {
+                                                if (item.type == "text" && item.mediaUrl.isBlank() && item.createdAt > 0L && System.currentTimeMillis() - item.createdAt <= 900_000L) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("تعديل") },
+                                                        onClick = { itemActionsExpanded = false; editDraft = item.text; messageToEdit = item }
+                                                    )
+                                                }
+                                                DropdownMenuItem(
+                                                    text = { Text("حذف", color = Color(0xFFB3261E)) },
+                                                    onClick = { itemActionsExpanded = false; messageToDelete = item }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (item.type == "audio" && item.mediaUrl.isNotBlank()) {
                                     WisalAudioMessage(item.mediaUrl, mine)
                                 } else if (item.type == "image" && item.mediaUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = item.mediaUrl,
-                                        imageLoader = gifImageLoader,
+                                    WisalMediaImage(
+                                        mediaUrl = item.mediaUrl,
                                         contentDescription = "صورة مرسلة",
                                         modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(12.dp)),
                                         contentScale = ContentScale.Fit,
+                                        imageLoader = gifImageLoader
                                     )
                                 } else if (item.mediaUrl.isNotBlank()) {
                                     TextButton(onClick = {
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW).setData(android.net.Uri.parse(item.mediaUrl)))
-                                        }.onFailure { sendError = "لا يوجد تطبيق مناسب لفتح هذا المرفق." }
+                                        downloadWisalMedia(context, item.mediaUrl, item.fileName.ifBlank { "wisal-file" }) { sendError = it }
                                     }) {
                                         Icon(Icons.Default.AttachFile, null, tint = Gold)
                                         Text(item.fileName.ifBlank { item.text }, color = Ink)
@@ -751,6 +933,14 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 }
             }
         }
+        if (otherBlocked) {
+            Text(
+                "لقد حظرت هذا المستخدم. أزل الحظر من إعدادات الخصوصية لتتمكن من إرسال الرسائل أو الاتصال.",
+                color = Color(0xFFB3261E),
+                fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
         if (callError.isNotBlank()) {
             Text(callError, color = Color(0xFFD32F2F), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 5.dp))
         }
@@ -762,13 +952,13 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             IconButton(modifier = Modifier.size(36.dp), onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
                 else showAttachmentOptions = true
-            }, enabled = !uploadingImage) {
+            }, enabled = !uploadingImage && !otherBlocked) {
                 if (uploadingImage) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Gold)
                 else Icon(Icons.Default.AttachFile, null, tint = Gold)
             }
             OutlinedTextField(
                 value = message, onValueChange = { message = it; sendError = "" },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp), placeholder = { Text("اكتب رسالة...", color = Muted, fontSize = 13.sp) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = !otherBlocked, placeholder = { Text("اكتب رسالة...", color = Muted, fontSize = 13.sp) },
                 shape = RoundedCornerShape(24.dp), singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Ink, unfocusedTextColor = Ink,
@@ -777,7 +967,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 )
             )
             if (message.isBlank()) {
-                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage, onClick = {
+                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage && !otherBlocked, onClick = {
                     if (isRecordingVoice) stopVoiceRecording()
                     else if (person.uid == null) sendError = "افتح محادثة حقيقية لتسجيل رسالة صوتية."
                     else voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
@@ -790,7 +980,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     )
                 }
             } else {
-                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage, onClick = {
+                IconButton(modifier = Modifier.size(42.dp), enabled = !uploadingImage && !otherBlocked, onClick = {
                     val outgoing = message.trim()
                     if (person.uid != null) {
                         WisalMessaging.sendText(person.uid, outgoing, onError = { sendError = it }, onSent = { if (context.getSharedPreferences("wisal_settings", 0).getBoolean("message_sounds", true)) WisalMessaging.playMessageTone() })
@@ -872,13 +1062,92 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             WisalEmojiPicker(onEmoji = { message += it })
         }
         }
-        if (showPersonProfile) PersonProfileDialog(person, onDismiss = { showPersonProfile = false })
+        if (messageToEdit != null) {
+            val selectedMessage = messageToEdit!!
+            AlertDialog(
+                onDismissRequest = { if (!messageActionBusy) messageToEdit = null },
+                title = { Text("تعديل الرسالة", color = Ink) },
+                text = {
+                    OutlinedTextField(
+                        value = editDraft,
+                        onValueChange = { editDraft = it.take(10_000) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 6
+                    )
+                },
+                confirmButton = {
+                    TextButton(enabled = !messageActionBusy && editDraft.trim().isNotBlank() && editDraft.trim() != selectedMessage.text,
+                        onClick = {
+                            messageActionBusy = true
+                            WisalMessaging.editDirectMessage(person.uid!!, selectedMessage.id, editDraft) { ok, problem ->
+                                messageActionBusy = false
+                                if (ok) {
+                                    messageToEdit = null
+                                    sendError = "تم تعديل الرسالة."
+                                } else sendError = problem ?: "تعذر تعديل الرسالة."
+                            }
+                        }) { Text(if (messageActionBusy) "جارٍ الحفظ…" else "حفظ") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !messageActionBusy, onClick = { messageToEdit = null }) { Text("إلغاء") }
+                }
+            )
+        }
+        if (messageToDelete != null) {
+            val selectedMessage = messageToDelete!!
+            AlertDialog(
+                onDismissRequest = { if (!messageActionBusy) messageToDelete = null },
+                title = { Text("حذف الرسالة", color = Ink) },
+                text = { Text("هل تريد حذف هذه الرسالة من المحادثة؟", color = Muted) },
+                confirmButton = {
+                    TextButton(enabled = !messageActionBusy, onClick = {
+                        messageActionBusy = true
+                        WisalMessaging.deleteDirectMessage(person.uid!!, selectedMessage.id) { ok, problem ->
+                            messageActionBusy = false
+                            messageToDelete = null
+                            sendError = if (ok) "تم حذف الرسالة." else (problem ?: "تعذر حذف الرسالة.")
+                        }
+                    }) { Text(if (messageActionBusy) "جارٍ الحذف…" else "حذف", color = Color(0xFFB3261E)) }
+                },
+                dismissButton = {
+                    TextButton(enabled = !messageActionBusy, onClick = { messageToDelete = null }) { Text("إلغاء") }
+                }
+            )
+        }
+        if (showPersonProfile) {
+            PersonProfileDialog(
+                person = person,
+                canBlock = person.uid != null && !otherBlocked,
+                onDismiss = { showPersonProfile = false },
+                onBlock = {
+                    val targetUid = person.uid
+                    if (targetUid != null) {
+                        WisalMessaging.blockUser(targetUid, person.name, person.photoUrl) { ok, problem ->
+                            if (ok) {
+                                otherBlocked = true
+                                showPersonProfile = false
+                                sendError = "تم حظر المستخدم. يمكنك إدارة الحظر من إعدادات الخصوصية."
+                            } else {
+                                sendError = problem ?: "تعذر حظر المستخدم."
+                            }
+                        }
+                    }
+                }
+            )
+        }
     }
 }
 
 
 @Composable
-fun PersonProfileDialog(person: Person, onDismiss: () -> Unit) {
+fun PersonProfileDialog(
+    person: Person,
+    onDismiss: () -> Unit,
+    canBlock: Boolean = false,
+    onBlock: () -> Unit = {}
+) {
+    var confirmBlock by remember(person.uid) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("الملف الشخصي", color = Ink, fontWeight = FontWeight.Bold) },
@@ -888,11 +1157,32 @@ fun PersonProfileDialog(person: Person, onDismiss: () -> Unit) {
                 Text(person.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 if (person.phoneNumber.isNotBlank()) Text(person.phoneNumber, color = Navy2, fontSize = 14.sp)
                 else Text("رقم الهاتف غير متاح للعرض في هذا الملف حفاظاً على الخصوصية.", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                if (canBlock) {
+                    TextButton(onClick = { confirmBlock = true }) {
+                        Text("حظر هذا المستخدم", color = Color(0xFFB3261E))
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق", color = Navy2) } },
         containerColor = Color.White
     )
+    if (confirmBlock) {
+        AlertDialog(
+            onDismissRequest = { confirmBlock = false },
+            title = { Text("حظر المستخدم", color = Ink) },
+            text = { Text("لن تتمكن أنت وهذا المستخدم من بدء محادثة خاصة أو إرسال رسائل لبعضكما. يمكنك إلغاء الحظر لاحقاً من إعدادات الخصوصية.", color = Muted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBlock = false
+                    onBlock()
+                }) { Text("حظر", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBlock = false }) { Text("إلغاء", color = Muted) }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1029,10 +1319,61 @@ fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun WisalMediaImage(
+    mediaUrl: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    imageLoader: ImageLoader? = null
+) {
+    val context = LocalContext.current
+    var request by remember(mediaUrl) { mutableStateOf<ImageRequest?>(null) }
+    LaunchedEffect(mediaUrl) {
+        request = null
+        val token = runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+        if (!token.isNullOrBlank()) {
+            request = ImageRequest.Builder(context)
+                .data(mediaUrl)
+                .setHeader("Authorization", "Bearer $token")
+                .crossfade(true)
+                .build()
+        }
+    }
+    val authorizedRequest = request
+    if (authorizedRequest != null) {
+        if (imageLoader == null) {
+            AsyncImage(
+                model = authorizedRequest,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = contentScale
+            )
+        } else {
+            AsyncImage(
+                model = authorizedRequest,
+                imageLoader = imageLoader,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = contentScale
+            )
+        }
+    }
+}
+
+@Composable
 fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
+    val context = LocalContext.current
     var player by remember(mediaUrl) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(mediaUrl) { mutableStateOf(false) }
     var loading by remember(mediaUrl) { mutableStateOf(false) }
+    var mediaAuthToken by remember(mediaUrl) { mutableStateOf<String?>(null) }
+    LaunchedEffect(mediaUrl) {
+        mediaAuthToken = runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+    }
     DisposableEffect(mediaUrl) {
         onDispose { runCatching { player?.release() }; player = null }
     }
@@ -1042,7 +1383,7 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = {
+        IconButton(enabled = mediaAuthToken != null || player != null, onClick = {
             val current = player
             if (current != null && playing) {
                 runCatching { current.pause() }
@@ -1069,7 +1410,11 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
                     true
                 }
                 runCatching {
-                    created.setDataSource(mediaUrl)
+                    created.setDataSource(
+                        context,
+                        Uri.parse(mediaUrl),
+                        hashMapOf("Authorization" to "Bearer ${mediaAuthToken}")
+                    )
                     created.prepareAsync()
                 }.onFailure {
                     loading = false
@@ -1107,6 +1452,7 @@ fun StatusPage() {
     var statusError by remember { mutableStateOf("") }
     var statusFeedback by remember { mutableStateOf("") }
     var uploading by remember { mutableStateOf(false) }
+    var selectedStatus by remember { mutableStateOf<WisalStatus?>(null) }
 
     val publishStatus: (Uri?, String) -> Unit = { uri, fallbackMime ->
         if (uri != null) {
@@ -1139,14 +1485,11 @@ fun StatusPage() {
 
     fun openStatus(status: WisalStatus) {
         if (status.ownerUid != currentUid) {
-            WisalMessaging.markStatusViewed(status.id)
+            WisalMessaging.markStatusViewed(status.id) { ok, problem ->
+                if (!ok) statusFeedback = problem ?: "تعذر تسجيل مشاهدة الحالة."
+            }
         }
-        runCatching {
-            val mime = if (status.type == "video") "video/*" else "image/*"
-            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(status.mediaUrl), mime))
-        }.onFailure {
-            statusFeedback = "تعذر فتح الحالة. تحقق من اتصال الإنترنت أو وجود تطبيق لعرض الفيديو."
-        }
+        selectedStatus = status
     }
 
     Column(Modifier.fillMaxSize().background(Color.White).padding(16.dp)) {
@@ -1196,8 +1539,8 @@ fun StatusPage() {
                     ) {
                         Box(Modifier.size(58.dp).background(Color(0xFFE5F3EA), CircleShape).padding(3.dp), contentAlignment = Alignment.Center) {
                             if (status.type == "image") {
-                                AsyncImage(
-                                    model = status.mediaUrl,
+                                WisalMediaImage(
+                                    mediaUrl = status.mediaUrl,
                                     contentDescription = "حالة صورة",
                                     modifier = Modifier.fillMaxSize().clip(CircleShape),
                                     contentScale = ContentScale.Crop
@@ -1225,6 +1568,85 @@ fun StatusPage() {
                     }
                     HorizontalDivider(color = Color(0xFFE9EEEB))
                 }
+            }
+        }
+    }
+    selectedStatus?.let { status ->
+        WisalStatusViewer(status = status, onDismiss = { selectedStatus = null })
+    }
+}
+
+@Composable
+fun WisalStatusViewer(status: WisalStatus, onDismiss: () -> Unit) {
+    var mediaHeaders by remember(status.mediaUrl) { mutableStateOf<MutableMap<String, String>?>(null) }
+    LaunchedEffect(status.mediaUrl) {
+        mediaHeaders = null
+        val token = runCatching {
+            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+        if (!token.isNullOrBlank()) mediaHeaders = hashMapOf("Authorization" to "Bearer $token")
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(min = 360.dp, max = 640.dp)
+                .background(Color.Black, RoundedCornerShape(18.dp))
+                .padding(10.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (status.ownerName.isBlank()) "مستخدم وصال" else status.ownerName,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        android.text.format.DateFormat.format("dd/MM · HH:mm", status.createdAt).toString(),
+                        color = Color.LightGray,
+                        fontSize = 11.sp
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "إغلاق الحالة", tint = Color.White)
+                }
+            }
+            Box(
+                Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (status.type == "video") {
+                    if (mediaHeaders == null) {
+                        CircularProgressIndicator(color = Color.White)
+                    } else {
+                        AndroidView(
+                            factory = { viewContext ->
+                                VideoView(viewContext).apply {
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    val controller = MediaController(viewContext)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setVideoURI(Uri.parse(status.mediaUrl), mediaHeaders!!)
+                                    setOnPreparedListener { player ->
+                                        player.isLooping = true
+                                        start()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                            onRelease = { view -> runCatching { view.stopPlayback() } }
+                        )
+                    }
+                } else {
+                    WisalMediaImage(
+                        mediaUrl = status.mediaUrl,
+                        contentDescription = "حالة",
+                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
+            if (status.ownerUid == FirebaseAuth.getInstance().currentUser?.uid) {
+                Text("المشاهدات: " + status.viewCount, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -1304,10 +1726,15 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     var messages by remember(group.id) { mutableStateOf(emptyList<WisalMessage>()) }
     var draft by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var groupMessageToEdit by remember(group.id) { mutableStateOf<WisalMessage?>(null) }
+    var groupEditDraft by remember(group.id) { mutableStateOf("") }
+    var groupMessageToDelete by remember(group.id) { mutableStateOf<WisalMessage?>(null) }
+    var groupMessageActionBusy by remember { mutableStateOf(false) }
     var showInvite by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
-    var inviteUid by remember { mutableStateOf("") }
+    var inviteUsername by remember { mutableStateOf("") }
     var inviteMessage by remember { mutableStateOf("") }
+    var inviteBusy by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
     var uploadingAttachment by remember { mutableStateOf(false) }
     var groupVoiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
@@ -1383,31 +1810,63 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
     }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-    val startGroupCall: (Boolean) -> Unit = { audioOnly ->
-        if (!startingGroupCall) {
-            startingGroupCall = true
-            groupCallError = ""
-            WisalMessaging.getOrCreateGroupCallRoom(group.id) { room, problem ->
-                startingGroupCall = false
-                if (room == null) {
-                    groupCallError = problem ?: "تعذر بدء المكالمة الجماعية."
-                } else {
-                    try {
-                        val options = JitsiMeetConferenceOptions.Builder()
-                            .setServerURL(URL("https://meet.jit.si"))
-                            .setRoom(room)
-                            .setAudioOnly(audioOnly)
-                            .setAudioMuted(false)
-                            .setVideoMuted(audioOnly)
-                            .setFeatureFlag("welcomepage.enabled", false)
-                            .setConfigOverride("requireDisplayName", true)
-                            .build()
-                        JitsiMeetActivity.launch(context, options)
-                    } catch (callError: Exception) {
-                        groupCallError = callError.localizedMessage ?: "تعذر فتح شاشة المكالمة."
-                    }
+    fun launchGroupCall(audioOnly: Boolean) {
+        if (startingGroupCall) return
+        startingGroupCall = true
+        groupCallError = ""
+        WisalMessaging.getOrCreateGroupCallRoom(group.id) { room, problem ->
+            startingGroupCall = false
+            if (room == null) {
+                groupCallError = problem ?: "تعذر بدء المكالمة الجماعية."
+            } else {
+                try {
+                    val options = JitsiMeetConferenceOptions.Builder()
+                        .setServerURL(URL("https://meet.jit.si"))
+                        .setRoom(room)
+                        .setAudioOnly(audioOnly)
+                        .setAudioMuted(false)
+                        .setVideoMuted(audioOnly)
+                        .setFeatureFlag("welcomepage.enabled", false)
+                        .setConfigOverride("requireDisplayName", true)
+                        .build()
+                    JitsiMeetActivity.launch(context, options)
+                } catch (callError: Exception) {
+                    groupCallError = callError.localizedMessage ?: "تعذر فتح شاشة المكالمة."
                 }
             }
+        }
+    }
+    var pendingGroupCallAudioOnly by remember(group.id) { mutableStateOf<Boolean?>(null) }
+    val groupCallPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val audioOnly = pendingGroupCallAudioOnly
+        if (audioOnly != null) {
+            val required = if (audioOnly) listOf(Manifest.permission.RECORD_AUDIO)
+                else listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            if (required.all { grants[it] == true }) {
+                launchGroupCall(audioOnly)
+            } else {
+                groupCallError = if (audioOnly) {
+                    "يلزم السماح للميكروفون لبدء المكالمة الجماعية."
+                } else {
+                    "يلزم السماح للميكروفون والكاميرا لبدء مكالمة الفيديو الجماعية."
+                }
+            }
+        }
+        pendingGroupCallAudioOnly = null
+    }
+    val startGroupCall: (Boolean) -> Unit = { audioOnly ->
+        val required = if (audioOnly) arrayOf(Manifest.permission.RECORD_AUDIO)
+            else arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        val missing = required.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            launchGroupCall(audioOnly)
+        } else {
+            pendingGroupCallAudioOnly = audioOnly
+            groupCallPermissionLauncher.launch(missing.toTypedArray())
         }
     }
     var liveGroup by remember(group.id) { mutableStateOf(group) }
@@ -1465,22 +1924,43 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp)) {
             items(messages, key = { it.id }) { msg ->
                 val mine = msg.senderId == uid
+                var groupItemActionsExpanded by remember(msg.id) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.Start else Alignment.End) {
                     Text(if (mine) "أنت" else "عضو", color = Gold, fontSize = 10.sp)
                     Surface(color = if (mine) Color(0xFFD9FDD3) else Color.White, shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.padding(10.dp)) {
+                            if (mine) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Box {
+                                        IconButton(onClick = { groupItemActionsExpanded = true }, modifier = Modifier.size(22.dp)) {
+                                            Icon(Icons.Default.MoreVert, contentDescription = "إجراءات الرسالة", tint = Muted, modifier = Modifier.size(17.dp))
+                                        }
+                                        DropdownMenu(expanded = groupItemActionsExpanded, onDismissRequest = { groupItemActionsExpanded = false }) {
+                                            if (msg.type == "text" && msg.mediaUrl.isBlank() && msg.createdAt > 0L && System.currentTimeMillis() - msg.createdAt <= 900_000L) {
+                                                DropdownMenuItem(
+                                                    text = { Text("تعديل") },
+                                                    onClick = { groupItemActionsExpanded = false; groupEditDraft = msg.text; groupMessageToEdit = msg }
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text("حذف", color = Color(0xFFB3261E)) },
+                                                onClick = { groupItemActionsExpanded = false; groupMessageToDelete = msg }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             if (msg.type == "audio" && msg.mediaUrl.isNotBlank()) {
                                 WisalAudioMessage(msg.mediaUrl, mine)
                             } else if (msg.type == "image" && msg.mediaUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = msg.mediaUrl, imageLoader = gifImageLoader, contentDescription = "صورة في المجموعة",
+                                WisalMediaImage(
+                                    mediaUrl = msg.mediaUrl, contentDescription = "صورة في المجموعة",
                                     modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 300.dp).clip(RoundedCornerShape(10.dp)),
-                                    contentScale = ContentScale.Fit
+                                    contentScale = ContentScale.Fit, imageLoader = gifImageLoader
                                 )
                             } else if (msg.mediaUrl.isNotBlank()) {
                                 TextButton(onClick = {
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setData(android.net.Uri.parse(msg.mediaUrl))) }
-                                        .onFailure { error = "لا يوجد تطبيق مناسب لفتح هذا المرفق." }
+                                    downloadWisalMedia(context, msg.mediaUrl, msg.fileName.ifBlank { "wisal-file" }) { error = it }
                                 }) {
                                     Icon(Icons.Default.AttachFile, null, tint = Gold)
                                     Text(msg.fileName.ifBlank { msg.text }, color = Ink)
@@ -1566,32 +2046,110 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
             title = { Text("إضافة عضو", color = Color.White) },
             text = {
                 Column {
-                    Text("أدخل معرّف حساب وصال (UID) للشخص الذي تريد إضافته.", color = Muted, fontSize = 12.sp)
-                    OutlinedTextField(value = inviteUid, onValueChange = { inviteUid = it.trim() }, label = { Text("معرّف الحساب") }, singleLine = true)
+                    Text("ابحث عن الشخص باسم المستخدم الفريد، مثل @mahmoud.", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = inviteUsername,
+                        onValueChange = { inviteUsername = it.take(21); inviteMessage = "" },
+                        label = { Text("اسم المستخدم") },
+                        placeholder = { Text("@mahmoud") },
+                        singleLine = true
+                    )
                     if (inviteMessage.isNotBlank()) Text(inviteMessage, color = Gold, fontSize = 12.sp)
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    WisalMessaging.addGroupMember(group.id, inviteUid) { ok, problem ->
-                        inviteMessage = if (ok) "تمت إضافة العضو." else (problem ?: "تعذرت الإضافة.")
-                        if (ok) inviteUid = ""
+                TextButton(
+                    enabled = !inviteBusy && inviteUsername.trim().removePrefix("@").length >= 3,
+                    onClick = {
+                        inviteBusy = true
+                        inviteMessage = "جارٍ البحث عن المستخدم…"
+                        WisalMessaging.searchByUsername(inviteUsername) { profiles, searchProblem ->
+                            val target = profiles.firstOrNull()
+                            if (target == null) {
+                                inviteBusy = false
+                                inviteMessage = searchProblem ?: "لم يتم العثور على المستخدم."
+                            } else {
+                                WisalMessaging.addGroupMember(group.id, target.uid) { ok, problem ->
+                                    inviteBusy = false
+                                    inviteMessage = if (ok) "تمت إضافة @${target.username} إلى المجموعة." else (problem ?: "تعذرت الإضافة.")
+                                    if (ok) inviteUsername = ""
+                                }
+                            }
+                        }
                     }
-                }) { Text("إضافة", color = Gold) }
+                ) { Text(if (inviteBusy) "جارٍ البحث…" else "بحث وإضافة", color = Gold) }
             },
             dismissButton = { TextButton(onClick = { showInvite = false }) { Text("إغلاق", color = Muted) } },
             containerColor = Panel
         )
     }
-    if (showMembers) GroupMembersDialog(group = liveGroup, onDismiss = { showMembers = false })
+    if (groupMessageToEdit != null) {
+        val selectedMessage = groupMessageToEdit!!
+        AlertDialog(
+            onDismissRequest = { if (!groupMessageActionBusy) groupMessageToEdit = null },
+            title = { Text("تعديل رسالة المجموعة", color = Ink) },
+            text = {
+                OutlinedTextField(
+                    value = groupEditDraft,
+                    onValueChange = { groupEditDraft = it.take(10_000) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 6
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !groupMessageActionBusy && groupEditDraft.trim().isNotBlank() && groupEditDraft.trim() != selectedMessage.text,
+                    onClick = {
+                        groupMessageActionBusy = true
+                        WisalMessaging.editGroupMessage(group.id, selectedMessage.id, groupEditDraft) { ok, problem ->
+                            groupMessageActionBusy = false
+                            if (ok) {
+                                groupMessageToEdit = null
+                                error = "تم تعديل الرسالة."
+                            } else error = problem ?: "تعذر تعديل الرسالة."
+                        }
+                    }) { Text(if (groupMessageActionBusy) "جارٍ الحفظ…" else "حفظ") }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupMessageActionBusy, onClick = { groupMessageToEdit = null }) { Text("إلغاء") }
+            },
+            containerColor = Color.White
+        )
+    }
+    if (groupMessageToDelete != null) {
+        val selectedMessage = groupMessageToDelete!!
+        AlertDialog(
+            onDismissRequest = { if (!groupMessageActionBusy) groupMessageToDelete = null },
+            title = { Text("حذف رسالة المجموعة", color = Ink) },
+            text = { Text("هل تريد حذف هذه الرسالة من المجموعة؟", color = Muted) },
+            confirmButton = {
+                TextButton(enabled = !groupMessageActionBusy, onClick = {
+                    groupMessageActionBusy = true
+                    WisalMessaging.deleteGroupMessage(group.id, selectedMessage.id) { ok, problem ->
+                        groupMessageActionBusy = false
+                        groupMessageToDelete = null
+                        error = if (ok) "تم حذف الرسالة." else (problem ?: "تعذر حذف الرسالة.")
+                    }
+                }) { Text(if (groupMessageActionBusy) "جارٍ الحذف…" else "حذف", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupMessageActionBusy, onClick = { groupMessageToDelete = null }) { Text("إلغاء") }
+            },
+            containerColor = Color.White
+        )
+    }
+    if (showMembers) GroupMembersDialog(group = liveGroup, onDismiss = { showMembers = false }, onLeft = { showMembers = false; onBack() })
 }
 
 @Composable
-fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
+fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit, onLeft: () -> Unit = {}) {
     var profiles by remember(group.id) { mutableStateOf(emptyMap<String, WisalPublicProfile>()) }
     val admins = remember(group.id) { androidx.compose.runtime.mutableStateListOf<String>().apply { addAll(group.admins.ifEmpty { listOf(group.createdBy) }) } }
     var loading by remember(group.id) { mutableStateOf(true) }
     var adminFeedback by remember { mutableStateOf("") }
+    var memberPendingRemoval by remember { mutableStateOf<String?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var groupActionBusy by remember { mutableStateOf(false) }
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     LaunchedEffect(group.id, group.members) {
         val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -1604,6 +2162,49 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
         }
         profiles = found
         loading = false
+    }
+    if (memberPendingRemoval != null) {
+        val targetUid = memberPendingRemoval!!
+        AlertDialog(
+            onDismissRequest = { if (!groupActionBusy) memberPendingRemoval = null },
+            title = { Text("إزالة عضو", color = Ink) },
+            text = { Text("هل تريد إزالة هذا العضو من المجموعة؟ لن يتمكن من قراءة الرسائل الجديدة.", color = Muted) },
+            confirmButton = {
+                TextButton(enabled = !groupActionBusy, onClick = {
+                    groupActionBusy = true
+                    WisalMessaging.removeGroupMember(group.id, targetUid) { ok, problem ->
+                        groupActionBusy = false
+                        memberPendingRemoval = null
+                        adminFeedback = if (ok) "تمت إزالة العضو من المجموعة." else (problem ?: "تعذرت إزالة العضو.")
+                    }
+                }) { Text(if (groupActionBusy) "جارٍ التنفيذ…" else "إزالة", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupActionBusy, onClick = { memberPendingRemoval = null }) { Text("إلغاء", color = Muted) }
+            },
+            containerColor = Color.White
+        )
+    }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { if (!groupActionBusy) confirmLeave = false },
+            title = { Text("مغادرة المجموعة", color = Ink) },
+            text = { Text("ستختفي المجموعة من قائمتك ولن تتمكن من متابعة رسائلها الجديدة.", color = Muted) },
+            confirmButton = {
+                TextButton(enabled = !groupActionBusy, onClick = {
+                    groupActionBusy = true
+                    WisalMessaging.leaveGroup(group.id) { ok, problem ->
+                        groupActionBusy = false
+                        confirmLeave = false
+                        if (ok) onLeft() else adminFeedback = problem ?: "تعذرت مغادرة المجموعة."
+                    }
+                }) { Text(if (groupActionBusy) "جارٍ التنفيذ…" else "مغادرة", color = Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(enabled = !groupActionBusy, onClick = { confirmLeave = false }) { Text("إلغاء", color = Muted) }
+            },
+            containerColor = Color.White
+        )
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1634,6 +2235,20 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit) {
                                         } else adminFeedback = problem ?: "تعذر تحديث الصلاحية."
                                     }
                                 }) { Text(if (memberId in admins) "إلغاء الإشراف" else "تعيين مشرف", color = Navy2, fontSize = 10.sp) }
+                            }
+                            if ((myUid == group.createdBy || (myUid in group.admins && memberId !in group.admins)) &&
+                                memberId != group.createdBy && memberId != myUid
+                            ) {
+                                TextButton(
+                                    enabled = !groupActionBusy,
+                                    onClick = { memberPendingRemoval = memberId }
+                                ) { Text("إزالة", color = Color(0xFFB3261E), fontSize = 10.sp) }
+                            }
+                            if (memberId == myUid && myUid != group.createdBy) {
+                                TextButton(
+                                    enabled = !groupActionBusy,
+                                    onClick = { confirmLeave = true }
+                                ) { Text("مغادرة المجموعة", color = Color(0xFFB3261E), fontSize = 10.sp) }
                             }
                         }
                         HorizontalDivider(color = Color(0xFFE9EEEB))
@@ -1817,11 +2432,71 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     var reportMessage by remember { mutableStateOf("") }
     var reportSending by remember { mutableStateOf(false) }
     var reportFeedback by remember { mutableStateOf("") }
+    var callHistory by remember(account?.uid) { mutableStateOf(emptyList<WisalCall>()) }
+    var callHistoryError by remember { mutableStateOf("") }
+    var blockedUsers by remember(account?.uid) { mutableStateOf(emptyList<WisalBlockedUser>()) }
+    var blockedUsersError by remember { mutableStateOf("") }
+    var unblockFeedback by remember { mutableStateOf("") }
+    DisposableEffect(account?.uid, section) {
+        if (account == null || section != "سجل المكالمات") {
+            onDispose { }
+        } else {
+            val callsRef = com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("calls")
+            var outgoing = emptyList<WisalCall>()
+            var incoming = emptyList<WisalCall>()
+            fun publishHistory() {
+                callHistory = (outgoing + incoming).distinctBy { it.id }.sortedByDescending { it.createdAt }
+            }
+            val outgoingListener = callsRef.whereEqualTo("callerUid", account.uid)
+                .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(30)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) callHistoryError = error.localizedMessage ?: "تعذر تحميل سجل المكالمات."
+                    else {
+                        outgoing = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                            doc.toObject(WisalCall::class.java)?.copy(id = doc.id)
+                        }
+                        publishHistory()
+                    }
+                }
+            val incomingListener = callsRef.whereEqualTo("receiverUid", account.uid)
+                .orderBy("createdAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(30)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) callHistoryError = error.localizedMessage ?: "تعذر تحميل سجل المكالمات."
+                    else {
+                        incoming = snapshot?.documents.orEmpty().mapNotNull { doc ->
+                            doc.toObject(WisalCall::class.java)?.copy(id = doc.id)
+                        }
+                        publishHistory()
+                    }
+                }
+            onDispose {
+                outgoingListener.remove()
+                incomingListener.remove()
+            }
+        }
+    }
+    DisposableEffect(account?.uid, section) {
+        if (account == null || section != "المستخدمون المحظورون") {
+            onDispose { }
+        } else {
+            val stop = WisalMessaging.observeBlockedUsers(
+                onChange = {
+                    blockedUsers = it
+                    blockedUsersError = ""
+                },
+                onError = { blockedUsersError = it }
+            )
+            onDispose { stop() }
+        }
+    }
     val options = listOf(
         Triple("الحساب", "إعدادات الأمان ومعلومات الحساب", Icons.Default.Key),
         Triple("الخصوصية", "التحكم في ظهورك وإيصالات القراءة", Icons.Default.Lock),
-        Triple("المحادثات", "النسخ الاحتياطي والخلفيات والرسائل", Icons.Default.Chat),
+        Triple("المحادثات", "خلفيات المحادثات والرسائل والوسائط", Icons.Default.Chat),
         Triple("الإشعارات", "أصوات الرسائل والتنبيهات", Icons.Default.Notifications),
+        Triple("سجل المكالمات", "المكالمات الواردة والصادرة", Icons.Default.Call),
         Triple("المساعدة", "مركز المساعدة والتواصل معنا", Icons.Default.Help),
         Triple("الإبلاغ عن مشكلة", "أخبرنا عن مشكلة تواجهك", Icons.Default.BugReport)
     )
@@ -1887,12 +2562,95 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                                     settingsPrefs.edit().putBoolean("read_receipts", enabled).apply()
                                 })
                             }
-                            Text("الحظر والتشفير الطرفي يحتاجان إلى استكمال قبل اعتبارهما متاحين.", color = Muted, fontSize = 12.sp)
+                            TextButton(
+                                onClick = { unblockFeedback = ""; section = "المستخدمون المحظورون" },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Block, contentDescription = null, tint = Navy2)
+                                Spacer(Modifier.width(7.dp))
+                                Text("إدارة المستخدمين المحظورين", color = Navy2)
+                            }
+                            Text("التشفير الطرفي الكامل غير متاح حالياً.", color = Muted, fontSize = 12.sp)
+                        }
+                        "المستخدمون المحظورون" -> {
+                            TextButton(onClick = { section = "الخصوصية" }) {
+                                Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Navy2)
+                                Spacer(Modifier.width(5.dp))
+                                Text("العودة إلى الخصوصية", color = Navy2)
+                            }
+                            Text("لن يستطيع الحساب المحظور بدء محادثة خاصة أو إرسال رسائل إليك بعد نشر قواعد Firestore المحدّثة.", color = Muted, fontSize = 12.sp)
+                            if (blockedUsersError.isNotBlank()) {
+                                Text(blockedUsersError, color = Color(0xFFB3261E), fontSize = 12.sp)
+                            } else if (blockedUsers.isEmpty()) {
+                                Text("لا توجد حسابات محظورة.", color = Muted, fontSize = 13.sp)
+                            } else {
+                                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                                    items(blockedUsers, key = { it.uid }) { blocked ->
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            AvatarFor(blocked.displayName.ifBlank { "مستخدم وصال" }, 40, blocked.photoUrl)
+                                            Spacer(Modifier.width(9.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(blocked.displayName.ifBlank { "مستخدم وصال" }, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                Text("@${blocked.uid.take(8)}", color = Muted, fontSize = 10.sp)
+                                            }
+                                            TextButton(onClick = {
+                                                WisalMessaging.unblockUser(blocked.uid) { ok, problem ->
+                                                    unblockFeedback = if (ok) "تم إلغاء حظر المستخدم." else (problem ?: "تعذر إلغاء الحظر.")
+                                                }
+                                            }) { Text("إلغاء الحظر", color = Navy2, fontSize = 11.sp) }
+                                        }
+                                        HorizontalDivider(color = Color(0xFFF0F2F1))
+                                    }
+                                }
+                            }
+                            if (unblockFeedback.isNotBlank()) Text(unblockFeedback, color = if (unblockFeedback.startsWith("تم")) Navy2 else Color(0xFFB3261E), fontSize = 11.sp)
                         }
                         "المحادثات" -> {
                             Text("خلفية الطيور والرسائل أصبحت الخلفية الافتراضية للمحادثات والمجموعات. يمكنك تغيير خلفية المحادثة من زر الخلفية أعلى الشاشة.", color = Ink, fontSize = 13.sp)
                             Text("يمكنك إرسال الصور والفيديو والملفات والرسائل الصوتية وصور GIF المتحركة من زر الإرفاق.", color = Muted, fontSize = 12.sp)
                             Text("حد رفع الملف الحالي 25 ميغابايت.", color = Muted, fontSize = 12.sp)
+                        }
+                        "سجل المكالمات" -> {
+                            Text("سجل مكالماتك الصوتية والمرئية محفوظ في حسابك.", color = Muted, fontSize = 12.sp)
+                            if (callHistoryError.isNotBlank()) {
+                                Text(callHistoryError, color = Color(0xFFD32F2F), fontSize = 12.sp)
+                            } else if (callHistory.isEmpty()) {
+                                Text("لا توجد مكالمات مسجلة حتى الآن.", color = Muted, fontSize = 13.sp)
+                            } else {
+                                callHistory.take(30).forEach { call ->
+                                    val outgoing = call.callerUid == account?.uid
+                                    val direction = if (outgoing) "صادرة" else "واردة"
+                                    val kind = if (call.type == "video") "فيديو" else "صوتية"
+                                    val status = when (call.status) {
+                                        "accepted" -> "تم الرد"
+                                        "rejected" -> "مرفوضة"
+                                        "ended" -> "انتهت"
+                                        "missed" -> "فائتة"
+                                        else -> "ترن"
+                                    }
+                                    val date = java.text.SimpleDateFormat("dd/MM  HH:mm", java.util.Locale.getDefault())
+                                        .format(java.util.Date(call.createdAt))
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            if (call.type == "video") Icons.Default.Videocam else Icons.Default.Call,
+                                            contentDescription = null,
+                                            tint = if (call.status == "missed" || call.status == "rejected") Color(0xFFD32F2F) else Navy2
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("مكالمة $kind $direction", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text("$status • $date", color = Muted, fontSize = 11.sp)
+                                        }
+                                    }
+                                    HorizontalDivider(color = Color(0xFFF0F2F1))
+                                }
+                            }
                         }
                         "الإشعارات" -> {
                             Text("اسمح بإشعارات WISAL من إعدادات أندرويد حتى يتمكن الهاتف من عرض التنبيهات.", color = Ink, fontSize = 13.sp)

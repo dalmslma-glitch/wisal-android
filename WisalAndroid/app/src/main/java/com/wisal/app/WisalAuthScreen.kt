@@ -58,6 +58,7 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var messageIsSuccess by remember { mutableStateOf(false) }
     var showForm by remember { mutableStateOf(false) }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = WisalGreen, background = Color.White, surface = Color.White, onSurface = WisalInk)) {
@@ -181,11 +182,50 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                                                 busy = false
                                                 if (result.isSuccessful) {
                                                     val user = auth.currentUser
-                                                    if (createAccount && user != null) {
+                                                    if (user == null) {
+                                                        messageIsSuccess = false
+                                                        message = "تعذر قراءة بيانات الحساب بعد تسجيل الدخول. حاول مرة أخرى."
+                                                    } else if (createAccount) {
                                                         val profile = com.google.firebase.auth.userProfileChangeRequest { this.displayName = displayName.trim() }
-                                                        user.updateProfile(profile).addOnCompleteListener { onSignedIn() }
-                                                    } else onSignedIn()
-                                                } else message = wisalAuthError(result.exception, createAccount)
+                                                        user.updateProfile(profile).addOnCompleteListener { profileResult ->
+                                                            if (!profileResult.isSuccessful) {
+                                                                busy = false
+                                                                messageIsSuccess = false
+                                                                message = "تم إنشاء الحساب، لكن تعذر حفظ الاسم. حاول تسجيل الدخول مجدداً."
+                                                                auth.signOut()
+                                                            } else {
+                                                                user.sendEmailVerification().addOnCompleteListener { verificationResult ->
+                                                                    busy = false
+                                                                    auth.signOut()
+                                                                    messageIsSuccess = verificationResult.isSuccessful
+                                                                    message = if (verificationResult.isSuccessful) {
+                                                                        "تم إنشاء الحساب وإرسال رابط التحقق إلى بريدك. افتح الرابط ثم سجّل الدخول."
+                                                                    } else {
+                                                                        "تم إنشاء الحساب، لكن تعذر إرسال رسالة التحقق. سجّل الدخول لاحقاً لإعادة المحاولة."
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else if (!user.isEmailVerified) {
+                                                        user.sendEmailVerification().addOnCompleteListener { verificationResult ->
+                                                            busy = false
+                                                            auth.signOut()
+                                                            messageIsSuccess = verificationResult.isSuccessful
+                                                            message = if (verificationResult.isSuccessful) {
+                                                                "بريدك لم يُتحقق منه بعد. أرسلنا رابط التحقق مرة أخرى؛ افتحه ثم سجّل الدخول."
+                                                            } else {
+                                                                "يجب التحقق من بريدك قبل استخدام وصال، وتعذر إرسال الرابط الآن. حاول لاحقاً."
+                                                            }
+                                                        }
+                                                    } else {
+                                                        busy = false
+                                                        onSignedIn()
+                                                    }
+                                                } else {
+                                                    busy = false
+                                                    messageIsSuccess = false
+                                                    message = wisalAuthError(result.exception, createAccount)
+                                                }
                                             }
                                         }
                                     },
@@ -197,11 +237,38 @@ private fun EmailAuthScreen(onSignedIn: () -> Unit) {
                                     if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                                     else Text(if (createAccount) "إنشاء الحساب" else "تسجيل الدخول", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                                 }
-                                TextButton(onClick = { createAccount = !createAccount; message = "" }) {
+                                if (!createAccount) {
+                                    TextButton(
+                                        onClick = {
+                                            val cleanEmail = email.trim()
+                                            if (!cleanEmail.contains("@")) {
+                                                messageIsSuccess = false
+                                                message = "اكتب بريدك الإلكتروني أولاً لإرسال رابط إعادة التعيين."
+                                            } else {
+                                                busy = true
+                                                message = ""
+                                                auth.sendPasswordResetEmail(cleanEmail)
+                                                    .addOnCompleteListener { result ->
+                                                        busy = false
+                                                        messageIsSuccess = result.isSuccessful
+                                                        message = if (result.isSuccessful) {
+                                                            "إذا كان البريد مسجلاً، فسيصلك رابط إعادة تعيين كلمة المرور. تحقق أيضاً من مجلد الرسائل غير المرغوب فيها."
+                                                        } else {
+                                                            wisalAuthError(result.exception, false)
+                                                        }
+                                                    }
+                                            }
+                                        },
+                                        enabled = !busy && email.contains("@")
+                                    ) {
+                                        Text("نسيت كلمة المرور؟", color = WisalGreen, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                TextButton(onClick = { createAccount = !createAccount; message = ""; messageIsSuccess = false }) {
                                     Text(if (createAccount) "لديك حساب؟ تسجيل الدخول" else "ليس لديك حساب؟ إنشاء حساب", color = WisalGreen, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (message.isNotBlank()) {
-                                    Text(message, color = Color(0xFFB3261E), textAlign = TextAlign.Center, fontSize = 12.sp)
+                                    Text(message, color = if (messageIsSuccess) WisalDeepGreen else Color(0xFFB3261E), textAlign = TextAlign.Center, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { showForm = false; message = "" }) { Text("العودة إلى شاشة الترحيب", color = WisalMuted) }
                             }

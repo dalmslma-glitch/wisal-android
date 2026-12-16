@@ -32,10 +32,10 @@ class WisalMessagingService : FirebaseMessagingService() {
             ?: if (isCall) "مكالمة واردة في وصال" else "رسالة جديدة"
         val body = message.notification?.body ?: message.data["body"]
             ?: if (isCall) "اضغط لفتح وصال والرد على المكالمة." else "لديك رسالة جديدة في وصال"
-        showNotification(title, body, isCall)
+        showNotification(title, body, isCall, message.data)
     }
 
-    private fun showNotification(title: String, body: String, isCall: Boolean) {
+    private fun showNotification(title: String, body: String, isCall: Boolean, data: Map<String, String>) {
         val channelId = if (isCall) "wisal_calls" else "wisal_messages"
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -57,8 +57,18 @@ class WisalMessagingService : FirebaseMessagingService() {
             }
             manager.createNotificationChannel(channel)
         }
+        val notificationIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("wisal_notification_type", data["type"].orEmpty())
+            putExtra("wisal_notification_chat_id", data["chatId"].orEmpty())
+            putExtra("wisal_notification_group_id", data["groupId"].orEmpty())
+            putExtra("wisal_notification_sender_uid", data["senderUid"].orEmpty())
+            putExtra("wisal_notification_call_id", data["callId"].orEmpty())
+        }
         val openApp = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this,
+            (System.currentTimeMillis() % Int.MAX_VALUE).toInt(),
+            notificationIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, channelId)

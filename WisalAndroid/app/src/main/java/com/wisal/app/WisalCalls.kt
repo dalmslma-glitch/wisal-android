@@ -25,6 +25,19 @@ data class WisalCall(
 object WisalCalls {
     private val db get() = FirebaseFirestore.getInstance()
     private val auth get() = FirebaseAuth.getInstance()
+    @Volatile private var activeCallId: String? = null
+
+    fun markActiveCall(callId: String) {
+        activeCallId = callId
+    }
+
+    fun finishActiveCallOnReturn() {
+        val callId = activeCallId ?: return
+        activeCallId = null
+        updateStatus(callId, "ended") { success, error ->
+            if (!success) android.util.Log.w("WISAL_CALLS", "Unable to mark returned call as ended: ${error ?: "unknown error"}")
+        }
+    }
 
     fun create(otherUid: String, type: String, callback: (WisalCall?, String?) -> Unit) {
         val me = auth.currentUser?.uid
@@ -86,9 +99,13 @@ object WisalCalls {
         return db.collection("calls").whereEqualTo("receiverUid", me)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) { onError(error.localizedMessage ?: "تعذر استقبال دعوات الاتصال."); return@addSnapshotListener }
-                val call = snapshot?.documents.orEmpty()
+                val calls = snapshot?.documents.orEmpty()
                     .mapNotNull { it.toObject(WisalCall::class.java)?.copy(id = it.id) }
-                    .filter { it.status == "ringing" && System.currentTimeMillis() - it.createdAt < 120_000L }
+                val now = System.currentTimeMillis()
+                calls.filter { it.status == "ringing" && now - it.createdAt >= 120_000L }
+                    .forEach { stale -> updateStatus(stale.id, "missed") }
+                val call = calls
+                    .filter { it.status == "ringing" && now - it.createdAt < 120_000L }
                     .maxByOrNull { it.createdAt }
                 onCall(call)
             }

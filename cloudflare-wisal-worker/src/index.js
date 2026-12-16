@@ -3,6 +3,7 @@ import { AwsClient } from "aws4fetch";
 const PROJECT_ID = "wisal-f7bb5";
 const REGION = "us-east-005";
 const S3_ENDPOINT = "https://s3.us-east-005.backblazeb2.com";
+const SERVICE_NAME = "wisal-android";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["image/", "video/", "audio/"];
 const ALLOWED_EXACT = new Set([
@@ -99,14 +100,49 @@ async function firestoreAccessToken(env) {
 }
 async function firestoreRequest(env, path, method = "GET", body = null) {
   const token = await firestoreAccessToken(env);
+  return firestoreRequestWithToken(token, path, method, body);
+}
+async function firestoreRequestWithToken(token, path, method = "GET", body = null) {
   const response = await fetch("https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents/" + path, {
     method,
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: body == null ? undefined : JSON.stringify(body)
   });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error("تعذر الوصول إلى فهرس جهات الاتصال في Firestore.");
+  if (!response.ok) throw new Error("تعذر الوصول إلى Firestore.");
   return response.status === 204 ? {} : await response.json();
+}
+async function firestoreBatchGetWithToken(token, paths) {
+  if (!Array.isArray(paths) || paths.length === 0) return [];
+  const response = await fetch(
+    "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents:batchGet",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({
+        documents: paths.map(path =>
+          "projects/" + PROJECT_ID + "/databases/(default)/documents/" + path
+        ),
+        mask: { fieldPaths: ["fcmToken"] }
+      })
+    }
+  );
+  if (!response.ok) throw new Error("تعذر قراءة رموز إشعارات أعضاء المجموعة.");
+  const raw = await response.text();
+  try {
+    const result = JSON.parse(raw);
+    return Array.isArray(result) ? result : [result];
+  } catch {
+    // BatchGet is a streamed REST response: accept newline-delimited JSON too.
+    const results = [];
+    for (const line of raw.split(/\r?\n/)) {
+      const value = line.trim();
+      if (!value) continue;
+      try { results.push(JSON.parse(value)); } catch { /* ignore an incomplete stream fragment */ }
+    }
+    if (results.length === 0) throw new Error("استجابة قراءة أعضاء المجموعة غير صالحة.");
+    return results;
+  }
 }
 function firestoreString(value) { return { stringValue: String(value) }; }
 
@@ -137,10 +173,114 @@ async function emailVerificationRequest(env, action, email, code = "") {
   return result;
 }
 
-function storageClient(env) {
+async function b2NativeRequest(url, token, body = null) {
+  const response = await fetch(url, {
+    method: body == null ? "GET" : "POST",
+    headers: {
+      ...(token ? { authorization: token } : {}),
+      ...(body == null ? {} : { "content-type": "application/json" })
+    },
+    body: body == null ? undefined : JSON.stringify(body)
+  });
+  const raw = await response.text();
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = {}; }
+  if (!response.ok) {
+    const code = String(data.code || "b2_request_failed");
+    const message = String(data.message || "Backblaze B2 رفض الطلب.").slice(0, 220);
+    const error = new Error(message);
+    error.b2Code = code;
+    error.b2Status = response.status;
+    throw error;
+  }
+  return data;
+}
+async function b2NativeUpload(env, key, mime, bytes) {
   if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
     throw new Error("إعدادات التخزين غير مكتملة على الخادم.");
   }
+  const basic = btoa(env.B2_KEY_ID + ":" + env.B2_APPLICATION_KEY);
+  const account = await b2NativeRequest(
+    "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
+    "Basic " + basic
+  );
+  const storageApi = account.apiInfo?.storageApi || {};
+  const apiUrl = storageApi.apiUrl;
+  const accountId = account.accountId;
+  const authToken = account.authorizationToken;
+  const allowed = storageApi.allowed || {};
+  if (!apiUrl || !accountId || !authToken) {
+    throw new Error("استجابة تفويض Backblaze B2 غير مكتملة.");
+  }
+  if (!Array.isArray(allowed.capabilities) || !allowed.capabilities.includes("writeFiles")) {
+    const error = new Error("مفتاح Backblaze الحالي لا يملك صلاحية writeFiles.");
+    error.b2Code = "missing_writeFiles";
+    error.b2Status = 401;
+    throw error;
+  }
+  if (allowed.namePrefix && !key.startsWith(allowed.namePrefix)) {
+    const error = new Error("بادئة مفتاح Backblaze لا تسمح بمسار chat-media/.");
+    error.b2Code = "restricted_name_prefix";
+    error.b2Status = 401;
+    throw error;
+  }
+  let bucketId = (allowed.buckets || []).find(item => item.name === env.B2_BUCKET_NAME)?.id || "";
+  if (!bucketId) {
+    if (!allowed.capabilities.includes("listBuckets")) {
+      throw new Error("مفتاح Backblaze لا يسمح بالتحقق من حاوية التخزين. اربط المفتاح بحاوية wisal-media-storage.");
+    }
+    const listed = await b2NativeRequest(
+      apiUrl + "/b2api/v4/b2_list_buckets",
+      authToken,
+      { accountId, bucketName: env.B2_BUCKET_NAME }
+    );
+    bucketId = (listed.buckets || []).find(item => item.bucketName === env.B2_BUCKET_NAME)?.bucketId || "";
+  }
+  if (!bucketId) {
+    const error = new Error("لم يعثر Backblaze على الحاوية المحددة لهذا المفتاح. تحقق من اسم wisal-media-storage ومن تقييد المفتاح.");
+    error.b2Code = "bucket_not_authorized_or_missing";
+    error.b2Status = 404;
+    throw error;
+  }
+
+  const digest = await crypto.subtle.digest("SHA-1", bytes);
+  const sha1 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const target = await b2NativeRequest(
+        apiUrl + "/b2api/v4/b2_get_upload_url",
+        authToken,
+        { bucketId }
+      );
+      const uploaded = await fetch(target.uploadUrl, {
+        method: "POST",
+        headers: {
+          authorization: target.authorizationToken,
+          "X-Bz-File-Name": encodeURIComponent(key),
+          "Content-Type": mime,
+          "X-Bz-Content-Sha1": sha1
+        },
+        body: bytes
+      });
+      const raw = await uploaded.text();
+      let result = {};
+      try { result = raw ? JSON.parse(raw) : {}; } catch { result = {}; }
+      if (uploaded.ok) return result;
+      const error = new Error(String(result.message || "فشل رفع الملف إلى Backblaze B2.").slice(0, 220));
+      error.b2Code = String(result.code || "b2_upload_failed");
+      error.b2Status = uploaded.status;
+      lastError = error;
+      if (![401, 408, 429, 500, 502, 503, 504].includes(uploaded.status)) throw error;
+    } catch (error) {
+      lastError = error;
+      if (error.b2Status && ![401, 408, 429, 500, 502, 503, 504].includes(error.b2Status)) throw error;
+    }
+  }
+  throw lastError || new Error("تعذر رفع الملف إلى Backblaze بعد عدة محاولات.");
+}
+
+function storageClient(env) {
   return new AwsClient({
     accessKeyId: env.B2_KEY_ID,
     secretAccessKey: env.B2_APPLICATION_KEY,
@@ -152,6 +292,91 @@ function objectUrl(bucket, key) {
   const safeKey = key.split("/").map(encodeURIComponent).join("/");
   return new URL(`/${encodeURIComponent(bucket)}/${safeKey}`, S3_ENDPOINT);
 }
+async function firestoreRunQueryWithToken(token, structuredQuery) {
+  const response = await fetch(
+    "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents:runQuery",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ structuredQuery })
+    }
+  );
+  if (!response.ok) throw new Error("تعذر التحقق من صلاحية الوصول إلى ملف وصال.");
+  return (await response.json()).filter(item => item && item.document).map(item => item.document);
+}
+
+async function firestoreCollectionQuery(token, collectionId, fieldPath, value, allDescendants = false) {
+  return firestoreRunQueryWithToken(token, {
+    from: [{ collectionId, ...(allDescendants ? { allDescendants: true } : {}) }],
+    where: {
+      fieldFilter: {
+        field: { fieldPath },
+        op: "EQUAL",
+        value: { stringValue: value }
+      }
+    },
+    limit: 10
+  });
+}
+
+async function isBlockedWithToken(token, uidA, uidB) {
+  const [aBlocksB, bBlocksA] = await Promise.all([
+    firestoreRequestWithToken(token, "users/" + uidA + "/blockedUsers/" + uidB),
+    firestoreRequestWithToken(token, "users/" + uidB + "/blockedUsers/" + uidA)
+  ]);
+  return Boolean(aBlocksB || bBlocksA);
+}
+
+async function canReadMedia(request, env, claims, key) {
+  const pieces = key.split("/");
+  if (pieces.length !== 3 || pieces[0] !== "chat-media" ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(pieces[1]) ||
+      !/^[A-Za-z0-9._-]{1,180}$/.test(pieces[2]) || pieces[2].includes("..")) {
+    return false;
+  }
+
+  const ownerUid = pieces[1];
+  if (claims.sub === ownerUid) return true;
+
+  const mediaUrl = new URL(request.url).origin + "/v1/media/" + key;
+  const token = await firestoreAccessToken(env);
+
+  const profile = await firestoreRequestWithToken(token, "publicProfiles/" + ownerUid);
+  if (profile?.fields?.photoUrl?.stringValue === mediaUrl) return true;
+
+  const statuses = await firestoreCollectionQuery(token, "statuses", "mediaUrl", mediaUrl);
+  for (const status of statuses) {
+    const fields = status.fields || {};
+    const expiresAt = Number(fields.expiresAt?.integerValue || 0);
+    if (fields.ownerUid?.stringValue === ownerUid &&
+        Number.isSafeInteger(expiresAt) && expiresAt > Date.now() &&
+        !(await isBlockedWithToken(token, claims.sub, ownerUid))) {
+      return true;
+    }
+  }
+
+  const messages = await firestoreCollectionQuery(token, "messages", "mediaUrl", mediaUrl, true);
+  for (const message of messages) {
+    const fields = message.fields || {};
+    if (fields.senderId?.stringValue !== ownerUid) continue;
+    const relativePath = String(message.name || "").split("/documents/")[1] || "";
+    const path = relativePath.split("/");
+    if (path.length !== 4 || path[2] !== "messages") continue;
+
+    if (path[0] === "chats") {
+      if (await isBlockedWithToken(token, claims.sub, ownerUid)) continue;
+      const chat = await firestoreRequestWithToken(token, "chats/" + path[1]);
+      const members = (chat?.fields?.members?.arrayValue?.values || []).map(item => item.stringValue);
+      if (members.includes(claims.sub) && members.includes(ownerUid)) return true;
+    } else if (path[0] === "groups") {
+      const group = await firestoreRequestWithToken(token, "groups/" + path[1]);
+      const members = (group?.fields?.members?.arrayValue?.values || []).map(item => item.stringValue);
+      if (members.includes(claims.sub) && members.includes(ownerUid)) return true;
+    }
+  }
+  return false;
+}
+
 function allowedMime(mime) {
   return ALLOWED_PREFIXES.some(prefix => mime.startsWith(prefix)) || ALLOWED_EXACT.has(mime);
 }
@@ -171,7 +396,7 @@ export default {
       }});
     }
     try {
-      if (request.method === "GET" && url.pathname === "/health") return json({ status: "ok", service: "wisal-media-worker" });
+      if (request.method === "GET" && url.pathname === "/health") return json({ status: "ok", service: SERVICE_NAME, note: "worker_only" });
 
       if (request.method === "POST" && url.pathname === "/v1/email/send-code") {
         const body = await request.json();
@@ -240,6 +465,167 @@ export default {
         return json({ status: "sent", messageId: result.name || "" });
       }
 
+      if (request.method === "POST" && url.pathname === "/v1/messages/notify") {
+        const claims = await verifyFirebaseToken(request);
+        const body = await request.json();
+        const receiverUid = String(body.receiverUid || "");
+        const chatId = String(body.chatId || "");
+        const messageId = String(body.messageId || "");
+        if (!receiverUid || receiverUid === claims.sub ||
+            !/^[a-f0-9]{64}$/.test(chatId) || !/^[A-Za-z0-9]{20}$/.test(messageId)) {
+          return json({ error: "بيانات إشعار الرسالة غير صالحة." }, 400);
+        }
+
+        const chatDoc = await firestoreRequest(env, "chats/" + chatId);
+        const members = chatDoc?.fields?.members?.arrayValue?.values || [];
+        const memberUids = members.map(item => item.stringValue);
+        if (!memberUids.includes(claims.sub) || !memberUids.includes(receiverUid)) {
+          return json({ error: "لا تملك صلاحية إرسال إشعار لهذه المحادثة." }, 403);
+        }
+        const messageDoc = await firestoreRequest(env, "chats/" + chatId + "/messages/" + messageId);
+        if (!messageDoc || messageDoc.fields?.senderId?.stringValue !== claims.sub) {
+          return json({ error: "الرسالة غير موجودة أو لا تخص حسابك." }, 403);
+        }
+        // Reject replayed push requests for old or future-dated messages.
+        const messageCreatedAt = Number(messageDoc.fields?.createdAt?.integerValue || 0);
+        if (!Number.isSafeInteger(messageCreatedAt) || messageCreatedAt <= 0 ||
+            messageCreatedAt > Date.now() + 60_000 ||
+            Date.now() - messageCreatedAt > 15 * 60 * 1000) {
+          return json({ error: "انتهت صلاحية طلب إشعار هذه الرسالة." }, 409);
+        }
+        const receiver = await firestoreRequest(env, "users/" + receiverUid);
+        const receiverToken = receiver?.fields?.fcmToken?.stringValue || "";
+        if (!receiverToken) return json({ status: "skipped", reason: "no_receiver_token" }, 200);
+
+        const sender = await firestoreRequest(env, "publicProfiles/" + claims.sub);
+        const senderName = sender?.fields?.displayName?.stringValue || "مستخدم وصال";
+        const accessToken = await firestoreAccessToken(env);
+        const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + PROJECT_ID + "/messages:send", {
+          method: "POST",
+          headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+          body: JSON.stringify({
+            message: {
+              token: receiverToken,
+              notification: { title: senderName, body: "لديك رسالة جديدة في وصال" },
+              data: {
+                type: "chat_message",
+                chatId,
+                senderUid: claims.sub,
+                title: senderName,
+                body: "لديك رسالة جديدة في وصال"
+              },
+              android: {
+                priority: "HIGH",
+                notification: { channel_id: "wisal_messages", sound: "default" }
+              }
+            }
+          })
+        });
+        const result = await sent.json().catch(() => ({}));
+        if (!sent.ok) {
+          const detail = String(result?.error?.message || "رفض FCM إرسال إشعار الرسالة.").slice(0, 240);
+          return json({ error: detail, fcmStatus: sent.status }, 502);
+        }
+        return json({ status: "sent", messageId: result.name || "" });
+      }
+
+      if (request.method === "POST" && url.pathname === "/v1/groups/messages/notify") {
+        const claims = await verifyFirebaseToken(request);
+        const body = await request.json();
+        const groupId = String(body.groupId || "");
+        const messageId = String(body.messageId || "");
+        const offset = Number(body.offset || 0);
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(groupId) ||
+            !/^[A-Za-z0-9]{20}$/.test(messageId) ||
+            !Number.isInteger(offset) || offset < 0 || offset > 99) {
+          return json({ error: "بيانات إشعار المجموعة غير صالحة." }, 400);
+        }
+
+        // Keep every invocation below the free Worker subrequest ceiling:
+        // validate the sender/message, batch-read up to 30 user tokens, then send at most 30 FCM messages.
+        const accessToken = await firestoreAccessToken(env);
+        const groupDoc = await firestoreRequestWithToken(accessToken, "groups/" + groupId);
+        const groupFields = groupDoc?.fields || {};
+        const memberUids = (groupFields.members?.arrayValue?.values || [])
+          .map(item => item.stringValue)
+          .filter(uid => uid && /^[A-Za-z0-9_-]{1,128}$/.test(uid));
+        if (!groupDoc || !memberUids.includes(claims.sub)) {
+          return json({ error: "أنت لست عضواً في هذه المجموعة." }, 403);
+        }
+
+        const messageDoc = await firestoreRequestWithToken(
+          accessToken, "groups/" + groupId + "/messages/" + messageId
+        );
+        if (!messageDoc || messageDoc.fields?.senderId?.stringValue !== claims.sub) {
+          return json({ error: "الرسالة غير موجودة أو لا تخص حسابك." }, 403);
+        }
+        const messageCreatedAt = Number(messageDoc.fields?.createdAt?.integerValue || 0);
+        if (!Number.isSafeInteger(messageCreatedAt) || messageCreatedAt <= 0 ||
+            messageCreatedAt > Date.now() + 60_000 ||
+            Date.now() - messageCreatedAt > 15 * 60 * 1000) {
+          return json({ error: "انتهت صلاحية طلب إشعار هذه الرسالة." }, 409);
+        }
+
+        const senderDoc = await firestoreRequestWithToken(accessToken, "publicProfiles/" + claims.sub);
+        const senderName = senderDoc?.fields?.displayName?.stringValue || "مستخدم وصال";
+        const groupName = groupFields.name?.stringValue || "مجموعة وصال";
+        const recipientUids = [...new Set(memberUids.filter(uid => uid !== claims.sub))].slice(0, 99);
+        const pageUids = recipientUids.slice(offset, offset + 30);
+        const nextOffset = offset + pageUids.length < recipientUids.length
+          ? offset + pageUids.length
+          : null;
+
+        if (pageUids.length === 0) {
+          return json({ status: "sent", sent: 0, failed: 0, nextOffset: null });
+        }
+
+        const userDocs = await firestoreBatchGetWithToken(
+          accessToken, pageUids.map(uid => "users/" + uid)
+        );
+        const tokens = [...new Set(userDocs
+          .map(item => item?.found?.fields?.fcmToken?.stringValue || "")
+          .filter(Boolean))];
+
+        const outcomes = await Promise.all(tokens.map(async token => {
+          const sent = await fetch("https://fcm.googleapis.com/v1/projects/" + PROJECT_ID + "/messages:send", {
+            method: "POST",
+            headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+            body: JSON.stringify({
+              message: {
+                token,
+                notification: {
+                  title: senderName + " · " + groupName,
+                  body: "لديك رسالة جديدة في مجموعة وصال"
+                },
+                data: {
+                  type: "group_message",
+                  groupId,
+                  senderUid: claims.sub,
+                  title: senderName + " · " + groupName,
+                  body: "لديك رسالة جديدة في مجموعة وصال"
+                },
+                android: {
+                  priority: "HIGH",
+                  notification: { channel_id: "wisal_messages", sound: "default" }
+                }
+              }
+            })
+          });
+          const result = await sent.json().catch(() => ({}));
+          return { ok: sent.ok, status: sent.status, error: result?.error?.message || "" };
+        }));
+
+        const sentCount = outcomes.filter(item => item.ok).length;
+        const failedCount = outcomes.length - sentCount;
+        return json({
+          status: tokens.length ? "processed" : "skipped",
+          sent: sentCount,
+          failed: failedCount,
+          recipients: pageUids.length,
+          nextOffset
+        });
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/contacts/register") {
         const claims = await verifyFirebaseToken(request);
         const phone = String(claims.phone_number || "");
@@ -295,21 +681,15 @@ export default {
           return json({ error: "حجم الملف المرسل غير مطابق أو يتجاوز 25 ميغابايت." }, 400);
         }
         const key = `chat-media/${uid}/${crypto.randomUUID()}.${extension(name, mime)}`;
-        const upstream = await storageClient(env).fetch(objectUrl(env.B2_BUCKET_NAME, key), {
-          method: "PUT",
-          headers: { "Content-Type": mime },
-          body: bytes
-        });
-        if (!upstream.ok) {
-          const detail = (await upstream.text()).slice(0, 500);
-          const code = /<Code>([^<]+)<\/Code>/i.exec(detail)?.[1] || "";
-          const message = /<Message>([^<]+)<\/Message>/i.exec(detail)?.[1] || "";
-          const hint = code === "AccessDenied"
-            ? "مفتاح Backblaze لا يملك صلاحية writeFiles على الحاوية المحددة."
-            : code === "SignatureDoesNotMatch"
-              ? "توقيع S3 غير صحيح؛ تحقق من المفتاح والمنطقة us-east-005."
-              : "رفض Backblaze تخزين الملف؛ تحقق من إعدادات المفتاح والحاوية.";
-          return json({ error: hint, storageCode: code || "StorageError", detail: message }, 502);
+        try {
+          await b2NativeUpload(env, key, mime, bytes);
+        } catch (error) {
+          // Expose only actionable B2 diagnostics; never return credentials or auth tokens.
+          return json({
+            error: error?.message || "تعذر رفع الملف إلى Backblaze.",
+            storageCode: error?.b2Code || "StorageError",
+            storageHttpStatus: error?.b2Status || 502
+          }, 502);
         }
         return json({ mediaUrl: `${url.origin}/v1/media/${key}`, objectKey: key });
       }
@@ -337,12 +717,64 @@ export default {
         });
       }
       if (request.method === "GET" && url.pathname.startsWith("/v1/media/")) {
+        const claims = await verifyFirebaseToken(request);
         const key = url.pathname.slice("/v1/media/".length);
-        if (!key.startsWith("chat-media/") || key.includes("..")) return json({ error: "الملف غير موجود." }, 404);
-        const signed = await storageClient(env).sign(objectUrl(env.B2_BUCKET_NAME, key), {
-          method: "GET"
-        }, { aws: { signQuery: true }, expiresIn: 120 });
-        return Response.redirect(signed.url, 302);
+        if (!await canReadMedia(request, env, claims, key)) {
+          return json({ error: "لا تملك صلاحية مشاهدة هذا الملف أو انتهت صلاحيته." }, 403);
+        }
+        if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
+          return json({ error: "إعدادات التخزين غير مكتملة على الخادم." }, 502);
+        }
+        const basic = btoa(env.B2_KEY_ID + ":" + env.B2_APPLICATION_KEY);
+        const account = await b2NativeRequest(
+          "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
+          "Basic " + basic
+        );
+        const storageApi = account.apiInfo?.storageApi || {};
+        const allowed = storageApi.allowed || {};
+        if (!allowed.capabilities?.includes("readFiles")) {
+          return json({ error: "مفتاح Backblaze الحالي لا يملك صلاحية readFiles." }, 502);
+        }
+        if (allowed.namePrefix && !key.startsWith(allowed.namePrefix)) {
+          return json({ error: "بادئة مفتاح Backblaze لا تسمح بقراءة هذا الملف." }, 502);
+        }
+        const buckets = allowed.buckets || [];
+        const bucketAllowed = buckets.some(item => item.name === env.B2_BUCKET_NAME);
+        if (Array.isArray(buckets) && buckets.length > 0 && !bucketAllowed) {
+          return json({ error: "مفتاح Backblaze غير مربوط بحاوية wisal-media-storage." }, 502);
+        }
+        if (!storageApi.downloadUrl) return json({ error: "لم يُرجع Backblaze عنوان التنزيل." }, 502);
+        const encodedKey = key.split("/").map(encodeURIComponent).join("/");
+        const upstream = await fetch(
+          storageApi.downloadUrl + "/file/" +
+          encodeURIComponent(env.B2_BUCKET_NAME) + "/" + encodedKey,
+          {
+            method: "GET",
+            headers: {
+              authorization: account.authorizationToken,
+              ...(request.headers.has("Range") ? { range: request.headers.get("Range") } : {})
+            }
+          }
+        );
+        if (!upstream.ok) {
+          const detail = await upstream.text();
+          let error = {};
+          try { error = JSON.parse(detail); } catch { error = {}; }
+          return json({
+            error: String(error.message || "تعذر تنزيل الملف من Backblaze.").slice(0, 180),
+            storageCode: String(error.code || "download_failed"),
+            storageHttpStatus: upstream.status
+          }, upstream.status === 404 ? 404 : 502);
+        }
+        const headers = new Headers({
+          "content-type": upstream.headers.get("content-type") || "application/octet-stream",
+          "cache-control": "private, no-store"
+        });
+        for (const name of ["content-length", "content-range", "accept-ranges", "content-disposition", "etag"]) {
+          const value = upstream.headers.get(name);
+          if (value) headers.set(name, value);
+        }
+        return new Response(upstream.body, { status: upstream.status, headers });
       }
       return json({ error: "المسار غير موجود." }, 404);
     } catch (error) {
