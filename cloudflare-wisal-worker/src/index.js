@@ -704,8 +704,18 @@ export default {
 
       if (request.method === "GET" && url.pathname === "/v1/media/diagnostics") {
         const claims = await verifyFirebaseToken(request);
-        if (!env.B2_KEY_ID || !env.B2_APPLICATION_KEY || !env.B2_BUCKET_NAME) {
-          return json({ status: "blocked", reason: "missing_storage_secrets" }, 503);
+        const missingSecrets = [
+          !env.B2_KEY_ID ? "B2_KEY_ID" : null,
+          !env.B2_APPLICATION_KEY ? "B2_APPLICATION_KEY" : null,
+          !env.B2_BUCKET_NAME ? "B2_BUCKET_NAME" : null
+        ].filter(Boolean);
+        if (missingSecrets.length > 0) {
+          // Report missing secret NAMES only; never expose secret values.
+          return json({
+            status: "blocked",
+            reason: "missing_storage_secrets",
+            missingSecrets
+          }, 503);
         }
         const basic = btoa(env.B2_KEY_ID + ":" + env.B2_APPLICATION_KEY);
         let account;
