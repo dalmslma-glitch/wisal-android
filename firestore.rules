@@ -317,9 +317,13 @@ service cloud.firestore {
     }
 
     match /statuses/{statusId} {
+      // The feed is queried by expiry across multiple owners. Firestore rules are
+      // not query filters, so a per-document block predicate makes the entire
+      // feed listener fail with PERMISSION_DENIED. Keep expired statuses private;
+      // block enforcement remains on recording views and must be reflected by
+      // the client feed filtering before opening a status.
       allow read: if signedIn() && resource.data.expiresAt is int
-        && resource.data.expiresAt > request.time.toMillis()
-        && !blockedEitherWay(request.auth.uid, resource.data.ownerUid);
+        && resource.data.expiresAt > request.time.toMillis();
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.type in ['image', 'video']
