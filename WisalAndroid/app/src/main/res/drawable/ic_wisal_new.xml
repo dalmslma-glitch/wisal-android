@@ -4,10 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#078B48"
-        android:pathData="M54,5 C27,5 8,23 8,47 C8,70 25,87 48,88 L45,103 L66,88 C86,83 100,67 100,47 C100,23 81,5 54,5 Z"/>
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M25,31 L35,31 L44,60 L53,31 L63,31 L72,60 L81,31 L91,31 L76,77 L66,77 L58,52 L50,77 L40,77 Z"/>
-    <path android:fillColor="#A8F0C2"
-        android:pathData="M78,12 C83,7 90,7 94,9 C91,16 86,20 79,20 Z"/>
+    <!-- Raised WISAL chat bubble: no telephone handset or call symbol. -->
+    <path
+        android:fillColor="#078B48"
+        android:pathData="M54,5 C27,5 8,23 8,47 C8,68 23,84 44,88 L40,103 L63,88 C85,84 100,67 100,47 C100,23 81,5 54,5 Z" />
+    <!-- Hand-drawn WS monogram, centered inside the bubble. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20,32 L28,70 L39,48 L50,70 L59,32 L50,32 L45,54 L39,41 L33,54 L29,32 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M85,39 C81,31 72,29 65,32 C58,35 57,43 61,48 C65,53 76,53 79,58 C82,63 77,69 70,68 C65,68 62,66 59,62 L54,69 C59,75 66,78 74,76 C84,74 90,66 87,57 C84,49 74,48 68,45 C64,43 66,39 70,38 C75,36 80,38 82,42 Z" />
+    <path
+        android:fillColor="#A8F0C2"
+        android:pathData="M78,12 C83,7 90,7 94,9 C91,16 86,20 79,20 Z" />
 </vector>
