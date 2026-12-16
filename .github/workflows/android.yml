@@ -40,7 +40,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Check Cloudflare Worker JavaScript syntax
-        run: cp cloudflare-wisal-worker/src/index.js /tmp/wisal-worker-check.mjs && node --check /tmp/wisal-worker-check.mjs
+        run: node --experimental-default-type=module --check cloudflare-wisal-worker/src/index.js
 
       - name: Build WISAL debug APK
         run: gradle --no-daemon -p WisalAndroid :app:assembleDebug
@@ -55,5 +55,3 @@ jobs:
           path: WisalAndroid/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
-
-# Re-trigger build after correcting ES module syntax validation.
