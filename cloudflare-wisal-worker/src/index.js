@@ -396,7 +396,7 @@ export default {
       }});
     }
     try {
-      if (request.method === "GET" && url.pathname === "/health") return json({ status: "ok", service: SERVICE_NAME, note: "worker_only" });
+      if (request.method === "GET" && url.pathname === "/health") return json({ status: "ok", service: SERVICE_NAME, note: "worker_only", mediaDiagnostics: true });
 
       if (request.method === "POST" && url.pathname === "/v1/email/send-code") {
         const body = await request.json();
