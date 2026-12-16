@@ -636,10 +636,53 @@ export default {
       if (request.method === "GET" && url.pathname.startsWith("/v1/media/")) {
         const key = url.pathname.slice("/v1/media/".length);
         if (!key.startsWith("chat-media/") || key.includes("..")) return json({ error: "الملف غير موجود." }, 404);
-        const signed = await storageClient(env).sign(objectUrl(env.B2_BUCKET_NAME, key), {
-          method: "GET"
-        }, { aws: { signQuery: true }, expiresIn: 120 });
-        return Response.redirect(signed.url, 302);
+        const basic = btoa(env.B2_KEY_ID + ":" + env.B2_APPLICATION_KEY);
+        const account = await b2NativeRequest(
+          "https://api.backblazeb2.com/b2api/v4/b2_authorize_account",
+          "Basic " + basic
+        );
+        const allowed = account.allowed || {};
+        if (!allowed.capabilities?.includes("readFiles")) {
+          return json({ error: "مفتاح Backblaze الحالي لا يملك صلاحية readFiles." }, 502);
+        }
+        if (allowed.namePrefix && !key.startsWith(allowed.namePrefix)) {
+          return json({ error: "بادئة مفتاح Backblaze لا تسمح بقراءة هذا الملف." }, 502);
+        }
+        const bucketAllowed = (allowed.buckets || []).some(item => item.name === env.B2_BUCKET_NAME);
+        if (Array.isArray(allowed.buckets) && allowed.buckets.length > 0 && !bucketAllowed) {
+          return json({ error: "مفتاح Backblaze غير مربوط بحاوية wisal-media-storage." }, 502);
+        }
+        const encodedKey = key.split("/").map(encodeURIComponent).join("/");
+        const upstream = await fetch(
+          account.apiInfo.storageApi.downloadUrl + "/file/" +
+          encodeURIComponent(env.B2_BUCKET_NAME) + "/" + encodedKey,
+          {
+            method: "GET",
+            headers: {
+              authorization: account.authorizationToken,
+              ...(request.headers.has("Range") ? { range: request.headers.get("Range") } : {})
+            }
+          }
+        );
+        if (!upstream.ok) {
+          const detail = await upstream.text();
+          let error = {};
+          try { error = JSON.parse(detail); } catch { error = {}; }
+          return json({
+            error: String(error.message || "تعذر تنزيل الملف من Backblaze.").slice(0, 180),
+            storageCode: String(error.code || "download_failed"),
+            storageHttpStatus: upstream.status
+          }, upstream.status === 404 ? 404 : 502);
+        }
+        const headers = new Headers({
+          "content-type": upstream.headers.get("content-type") || "application/octet-stream",
+          "cache-control": "private, no-store"
+        });
+        for (const name of ["content-length", "content-range", "accept-ranges", "content-disposition", "etag"]) {
+          const value = upstream.headers.get(name);
+          if (value) headers.set(name, value);
+        }
+        return new Response(upstream.body, { status: upstream.status, headers });
       }
       return json({ error: "المسار غير موجود." }, 404);
     } catch (error) {
