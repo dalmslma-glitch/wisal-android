@@ -1395,6 +1395,19 @@ fun WisalChatDoodleWallpaper(modifier: Modifier = Modifier) {
     }
 }
 
+private fun isTrustedWisalMediaUrl(value: String): Boolean {
+    return runCatching {
+        val uri = Uri.parse(value)
+        uri.scheme.equals("https", ignoreCase = true)
+            && uri.host.equals("wisal-android.dalmslma.workers.dev", ignoreCase = true)
+            && uri.port == -1
+            && uri.userInfo == null
+            && uri.query.isNullOrEmpty()
+            && uri.fragment.isNullOrEmpty()
+            && uri.path.orEmpty().startsWith("/v1/media/chat-media/")
+    }.getOrDefault(false)
+}
+
 @Composable
 fun WisalMediaImage(
     mediaUrl: String,
@@ -1407,29 +1420,33 @@ fun WisalMediaImage(
     var request by remember(mediaUrl) { mutableStateOf<ImageRequest?>(null) }
     LaunchedEffect(mediaUrl) {
         request = null
-        val token = runCatching {
-            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
-        }.getOrNull()
-        if (!token.isNullOrBlank()) {
-            request = ImageRequest.Builder(context)
-                .data(mediaUrl)
-                .setHeader("Authorization", "Bearer $token")
-                .crossfade(true)
-                .build()
+        val uri = runCatching { Uri.parse(mediaUrl) }.getOrNull()
+        if (!uri?.scheme.equals("https", ignoreCase = true)) return@LaunchedEffect
+
+        val builder = ImageRequest.Builder(context)
+            .data(mediaUrl)
+            .crossfade(true)
+        if (isTrustedWisalMediaUrl(mediaUrl)) {
+            val token = runCatching {
+                FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+            }.getOrNull()
+            if (token.isNullOrBlank()) return@LaunchedEffect
+            builder.setHeader("Authorization", "Bearer $token")
         }
+        request = builder.build()
     }
-    val authorizedRequest = request
-    if (authorizedRequest != null) {
+    val imageRequest = request
+    if (imageRequest != null) {
         if (imageLoader == null) {
             AsyncImage(
-                model = authorizedRequest,
+                model = imageRequest,
                 contentDescription = contentDescription,
                 modifier = modifier,
                 contentScale = contentScale
             )
         } else {
             AsyncImage(
-                model = authorizedRequest,
+                model = imageRequest,
                 imageLoader = imageLoader,
                 contentDescription = contentDescription,
                 modifier = modifier,
@@ -1445,11 +1462,17 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
     var player by remember(mediaUrl) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(mediaUrl) { mutableStateOf(false) }
     var loading by remember(mediaUrl) { mutableStateOf(false) }
+    val trustedMediaUrl = remember(mediaUrl) { isTrustedWisalMediaUrl(mediaUrl) }
+    val secureHttpsUrl = remember(mediaUrl) {
+        runCatching { Uri.parse(mediaUrl).scheme.equals("https", ignoreCase = true) }.getOrDefault(false)
+    }
     var mediaAuthToken by remember(mediaUrl) { mutableStateOf<String?>(null) }
-    LaunchedEffect(mediaUrl) {
-        mediaAuthToken = runCatching {
-            FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
-        }.getOrNull()
+    LaunchedEffect(mediaUrl, trustedMediaUrl) {
+        mediaAuthToken = if (trustedMediaUrl) {
+            runCatching {
+                FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+            }.getOrNull()
+        } else null
     }
     DisposableEffect(mediaUrl) {
         onDispose { runCatching { player?.release() }; player = null }
@@ -1460,7 +1483,7 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(enabled = mediaAuthToken != null || player != null, onClick = {
+        IconButton(enabled = (secureHttpsUrl && (!trustedMediaUrl || !mediaAuthToken.isNullOrBlank())) || player != null, onClick = {
             val current = player
             if (current != null && playing) {
                 runCatching { current.pause() }
@@ -1487,11 +1510,12 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
                     true
                 }
                 runCatching {
-                    created.setDataSource(
-                        context,
-                        Uri.parse(mediaUrl),
+                    val headers = if (trustedMediaUrl) {
                         hashMapOf("Authorization" to "Bearer ${mediaAuthToken}")
-                    )
+                    } else {
+                        emptyMap()
+                    }
+                    created.setDataSource(context, Uri.parse(mediaUrl), headers)
                     created.prepareAsync()
                 }.onFailure {
                     loading = false
@@ -1656,9 +1680,16 @@ fun StatusPage() {
 
 @Composable
 fun WisalStatusViewer(status: WisalStatus, onDismiss: () -> Unit) {
+    val trustedStatusMedia = remember(status.mediaUrl) { isTrustedWisalMediaUrl(status.mediaUrl) }
     var mediaHeaders by remember(status.mediaUrl) { mutableStateOf<MutableMap<String, String>?>(null) }
-    LaunchedEffect(status.mediaUrl) {
+    LaunchedEffect(status.mediaUrl, trustedStatusMedia) {
         mediaHeaders = null
+        val uri = runCatching { Uri.parse(status.mediaUrl) }.getOrNull()
+        if (!uri?.scheme.equals("https", ignoreCase = true)) return@LaunchedEffect
+        if (!trustedStatusMedia) {
+            mediaHeaders = hashMapOf()
+            return@LaunchedEffect
+        }
         val token = runCatching {
             FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
         }.getOrNull()
