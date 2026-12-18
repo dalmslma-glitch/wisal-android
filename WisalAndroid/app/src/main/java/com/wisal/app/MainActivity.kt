@@ -149,6 +149,12 @@ private val people = listOf(
 
 class MainActivity : ComponentActivity() {
     private val pushNotificationTarget = mutableStateOf<WisalNotificationTarget?>(null)
+    private var activityStarted = false
+    private val presenceAuthListener = FirebaseAuth.AuthStateListener { auth ->
+        if (activityStarted && auth.currentUser != null) {
+            updateMyPresence(true)
+        }
+    }
 
     private fun readNotificationTarget(source: Intent?): WisalNotificationTarget? {
         // Custom foreground notification extras are prefixed; FCM's automatic
@@ -183,6 +189,37 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pushNotificationTarget.value = readNotificationTarget(intent)
+    }
+
+    private fun updateMyPresence(isOnline: Boolean) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val values = mutableMapOf<String, Any>(
+            "uid" to uid,
+            "isOnline" to isOnline
+        )
+        if (!isOnline) {
+            values["lastSeenAt"] = com.google.firebase.firestore.FieldValue.serverTimestamp()
+        }
+        com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            .collection("publicProfiles").document(uid)
+            .set(values, com.google.firebase.firestore.SetOptions.merge())
+            .addOnFailureListener {
+                android.util.Log.w("WISAL_PRESENCE", "Unable to update presence.", it)
+            }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        activityStarted = true
+        FirebaseAuth.getInstance().addAuthStateListener(presenceAuthListener)
+        updateMyPresence(true)
+    }
+
+    override fun onStop() {
+        activityStarted = false
+        updateMyPresence(false)
+        FirebaseAuth.getInstance().removeAuthStateListener(presenceAuthListener)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -638,7 +675,27 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var messageToDelete by remember(person.uid) { mutableStateOf<WisalMessage?>(null) }
     var messageActionBusy by remember { mutableStateOf(false) }
     var otherTyping by remember { mutableStateOf(false) }
+    var otherOnline by remember(person.uid) { mutableStateOf(false) }
+    var otherLastSeenText by remember(person.uid) { mutableStateOf("") }
     var otherBlocked by remember(person.uid) { mutableStateOf(false) }
+    DisposableEffect(person.uid) {
+        val uid = person.uid
+        if (uid.isNullOrBlank()) {
+            onDispose { }
+        } else {
+            val registration = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                .collection("publicProfiles").document(uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error == null && snapshot != null && snapshot.exists()) {
+                        otherOnline = snapshot.getBoolean("isOnline") == true
+                        val lastSeen = snapshot.getTimestamp("lastSeenAt")
+                        otherLastSeenText = if (lastSeen == null) "" else
+                            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(lastSeen.toDate())
+                    }
+                }
+            onDispose { registration.remove() }
+        }
+    }
     var localTyping by remember { mutableStateOf(false) }
     var uploadingImage by remember { mutableStateOf(false) }
     var showAttachmentOptions by remember { mutableStateOf(false) }
@@ -861,8 +918,14 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(person.name, color = Gold, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
                 Text(
-                    when { person.uid == null -> "معاينة"; otherTyping -> "يكتب الآن..."; else -> "محادثة وصال" },
-                    color = if (otherTyping) Gold else Color(0xFF9EABC0), fontSize = 10.sp, maxLines = 1
+                    when {
+                        person.uid == null -> "معاينة"
+                        otherTyping -> "يكتب الآن..."
+                        otherOnline -> "متصل الآن"
+                        otherLastSeenText.isNotBlank() -> "آخر ظهور $otherLastSeenText"
+                        else -> "محادثة وصال"
+                    },
+                    color = if (otherTyping || otherOnline) Gold else Color(0xFF9EABC0), fontSize = 10.sp, maxLines = 1
                 )
             }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showPersonProfile = true }) { Icon(Icons.Default.Info, "الملف الشخصي", tint = Gold, modifier = Modifier.size(18.dp)) }
