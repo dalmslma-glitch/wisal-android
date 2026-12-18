@@ -11,6 +11,9 @@ import android.provider.ContactsContract
 import android.Manifest
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import android.widget.Toast
 import android.widget.VideoView
@@ -2276,14 +2279,26 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit, onLeft: () -> U
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     LaunchedEffect(group.id, group.members) {
         val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-        val found = linkedMapOf<String, WisalPublicProfile>()
-        group.members.forEach { memberId ->
-            runCatching {
-                val snap = db.collection("publicProfiles").document(memberId).get().await()
-                snap.toObject(WisalPublicProfile::class.java)?.let { found[memberId] = it.copy(uid = memberId) }
-            }
+        val memberIds = group.members.distinct()
+        val chunks = memberIds.chunked(30)
+        val loadedProfiles = coroutineScope {
+            chunks.map { uidChunk ->
+                async {
+                    runCatching {
+                        db.collection("publicProfiles")
+                            .whereIn(com.google.firebase.firestore.FieldPath.documentId(), uidChunk)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { document ->
+                                document.toObject(WisalPublicProfile::class.java)
+                                    ?.copy(uid = document.id)
+                            }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
         }
-        profiles = found
+        profiles = loadedProfiles.associateBy { it.uid }
         loading = false
     }
     if (memberPendingRemoval != null) {
