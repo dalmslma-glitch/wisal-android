@@ -795,27 +795,13 @@ export default {
         return json({ mediaUrl: `${url.origin}/v1/media/${key}`, objectKey: key });
       }
 
+      // Direct upload tickets are disabled until the storage provider can enforce
+      // the declared content length. The authenticated proxy route below validates
+      // the actual received byte count before storing any object.
       if (request.method === "POST" && url.pathname === "/v1/upload-ticket") {
-        const uid = (await verifyFirebaseToken(request)).sub;
-        const body = await request.json();
-        const mime = String(body.mimeType || "application/octet-stream").toLowerCase();
-        const name = String(body.fileName || "attachment").slice(0, 120);
-        const size = Number(body.size || 0);
-        if (!allowedMime(mime)) return json({ error: "نوع الملف غير مسموح." }, 415);
-        if (!Number.isFinite(size) || size <= 0 || size > MAX_FILE_BYTES) {
-          return json({ error: "حجم الملف يجب ألا يتجاوز 25 ميغابايت." }, 413);
-        }
-        const key = `chat-media/${uid}/${crypto.randomUUID()}.${extension(name, mime)}`;
-        const target = objectUrl(env.B2_BUCKET_NAME, key);
-        const signed = await storageClient(env).sign(target, {
-          method: "PUT",
-          headers: { "Content-Type": mime }
-        }, { aws: { signQuery: true }, expiresIn: 300 });
         return json({
-          uploadUrl: signed.url,
-          mediaUrl: `${url.origin}/v1/media/${key}`,
-          objectKey: key
-        });
+          error: "الرفع المباشر غير متاح حاليًا؛ استخدم نقطة الرفع الآمن /v1/media-upload."
+        }, 410);
       }
       if (request.method === "GET" && url.pathname.startsWith("/v1/media/")) {
         const claims = await verifyFirebaseToken(request);
