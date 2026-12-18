@@ -504,32 +504,68 @@ object WisalMessaging {
             mediaExecutor.execute {
                 try {
                     val context = FirebaseApp.getInstance().applicationContext
-                    val bytes = if (uri.scheme == "file") {
+                    val fileSize = if (uri.scheme == "file") {
                         val localPath = uri.path ?: throw Exception("مسار التسجيل الصوتي غير صالح.")
-                        java.io.File(localPath).readBytes()
+                        java.io.File(localPath).length()
                     } else {
-                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                            ?: throw Exception("تعذر قراءة الملف المحدد.")
+                        context.contentResolver.query(
+                            uri,
+                            arrayOf(android.provider.OpenableColumns.SIZE),
+                            null,
+                            null,
+                            null
+                        )?.use { cursor ->
+                            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
+                        } ?: -1L
                     }
-                    if (bytes.isEmpty() || bytes.size > 25 * 1024 * 1024) {
-                        throw Exception("حجم الملف يجب أن يكون بين 1 بايت و25 ميغابايت.")
+                    if (fileSize <= 0L || fileSize > 25L * 1024 * 1024) {
+                        throw Exception("تعذر تحديد حجم الملف أو أنه يتجاوز 25 ميغابايت.")
                     }
                     val normalizedMime = mimeType.substringBefore(";").trim().lowercase().ifBlank { "application/octet-stream" }
+                    val inputStream = if (uri.scheme == "file") {
+                        val localPath = uri.path ?: throw Exception("مسار التسجيل الصوتي غير صالح.")
+                        java.io.File(localPath).inputStream()
+                    } else {
+                        context.contentResolver.openInputStream(uri)
+                            ?: throw Exception("تعذر قراءة الملف المحدد.")
+                    }
                     val uploadConnection = (URL("$MEDIA_WORKER_BASE_URL/v1/media-upload").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 30000
                         readTimeout = 90000
                         doOutput = true
-                        setFixedLengthStreamingMode(bytes.size)
+                        setFixedLengthStreamingMode(fileSize.toInt())
                         setRequestProperty("Authorization", "Bearer ${token.token}")
                         setRequestProperty("Content-Type", normalizedMime)
                         setRequestProperty("X-File-Name", fileName.take(120))
                     }
-                    uploadConnection.outputStream.use { it.write(bytes) }
-                    val uploadCode = uploadConnection.responseCode
-                    val uploadText = (if (uploadCode in 200..299) uploadConnection.inputStream else uploadConnection.errorStream)
-                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    uploadConnection.disconnect()
+                    val uploadCode: Int
+                    val uploadText: String
+                    try {
+                        inputStream.use { input ->
+                            uploadConnection.outputStream.use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                var copied = 0L
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    copied += count
+                                    if (copied > fileSize || copied > 25L * 1024 * 1024) {
+                                        throw Exception("تغير حجم الملف أثناء الرفع أو تجاوز الحد المسموح.")
+                                    }
+                                    output.write(buffer, 0, count)
+                                }
+                                if (copied != fileSize) {
+                                    throw Exception("لم تتم قراءة الملف كاملًا؛ أعد المحاولة.")
+                                }
+                            }
+                        }
+                        uploadCode = uploadConnection.responseCode
+                        uploadText = (if (uploadCode in 200..299) uploadConnection.inputStream else uploadConnection.errorStream)
+                            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    } finally {
+                        uploadConnection.disconnect()
+                    }
                     if (uploadCode !in 200..299) {
                         val response = runCatching { JSONObject(uploadText) }.getOrNull()
                         val reason = response?.optString("error")?.takeIf { it.isNotBlank() }
