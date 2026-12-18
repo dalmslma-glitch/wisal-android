@@ -445,7 +445,7 @@ fun WisalApp(
                             contentColor = Color.White
                         ) { Text("🐦", fontSize = 22.sp) }
                     },
-                    containerColor = Cream,
+                    containerColor = MaterialTheme.colorScheme.background,
                     bottomBar = {
                         NavigationBar(modifier = Modifier.navigationBarsPadding(), containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
                             val tabs = listOf(
@@ -471,7 +471,7 @@ fun WisalApp(
                         }
                     }
                 ) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding)) {
+                    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(padding)) {
                         Header(tab, onSearchClick = { tab = "البحث عن مستخدم" }, onMenuClick = { showSettings = true }, darkMode = darkMode, onToggleTheme = { darkMode = !darkMode; settingsPrefs.edit().putBoolean("dark_mode", darkMode).apply() })
                         when (tab) {
                             "البحث عن مستخدم" -> SearchUsersPage(onOpen = { selected = it })
