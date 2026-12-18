@@ -2,6 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function trustedMediaUrl(value) {
+      return value is string
+        && value.size() <= 2048
+        && value.matches('https://wisal-android[.]dalmslma[.]workers[.]dev/v1/media/chat-media/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}[.][A-Za-z0-9]{1,10}');
+    }
     function isMember(chatId) {
       return signedIn()
         && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
@@ -25,6 +30,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'username', 'usernameLower', 'updatedAt', 'isOnline', 'lastSeenAt'])
         && (!('username' in request.resource.data) || request.resource.data.username is string)
         && (!('usernameLower' in request.resource.data) || request.resource.data.usernameLower is string)
+        && (!('photoUrl' in request.resource.data) || request.resource.data.photoUrl == '' || trustedMediaUrl(request.resource.data.photoUrl))
         && (!('isOnline' in request.resource.data) || request.resource.data.isOnline is bool)
         && (!('lastSeenAt' in request.resource.data) || request.resource.data.lastSeenAt is timestamp);
       allow delete: if signedIn() && request.auth.uid == userId;
@@ -180,7 +186,8 @@ service cloud.firestore {
         allow create: if groupMember()
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string
-          && request.resource.data.text.size() <= 10000;
+          && request.resource.data.text.size() <= 10000
+          && (!('mediaUrl' in request.resource.data) || request.resource.data.mediaUrl == '' || trustedMediaUrl(request.resource.data.mediaUrl));
         allow update: if groupMember()
           && request.resource.data.senderId == resource.data.senderId
           && (
@@ -259,7 +266,8 @@ service cloud.firestore {
           && directChatNotBlocked(chatId)
           && request.resource.data.senderId == request.auth.uid
           && request.resource.data.text is string
-          && request.resource.data.text.size() <= 10000;
+          && request.resource.data.text.size() <= 10000
+          && (!('mediaUrl' in request.resource.data) || request.resource.data.mediaUrl == '' || trustedMediaUrl(request.resource.data.mediaUrl));
         allow update: if isMember(chatId)
           && request.resource.data.senderId == resource.data.senderId
           && (
@@ -334,8 +342,8 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.type in ['image', 'video']
-        && request.resource.data.mediaUrl is string
-        && request.resource.data.mediaUrl.size() > 10
+        && trustedMediaUrl(request.resource.data.mediaUrl)
+        && (!('ownerPhotoUrl' in request.resource.data) || request.resource.data.ownerPhotoUrl == '' || trustedMediaUrl(request.resource.data.ownerPhotoUrl))
         && request.resource.data.fileName is string
         && request.resource.data.createdAt is int
         && request.resource.data.expiresAt is int

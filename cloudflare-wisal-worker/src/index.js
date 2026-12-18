@@ -1,8 +1,4 @@
-import { AwsClient } from "aws4fetch";
-
 const PROJECT_ID = "wisal-f7bb5";
-const REGION = "us-east-005";
-const S3_ENDPOINT = "https://s3.us-east-005.backblazeb2.com";
 const SERVICE_NAME = "wisal-android";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["image/", "video/", "audio/"];
@@ -280,18 +276,6 @@ async function b2NativeUpload(env, key, mime, bytes) {
   throw lastError || new Error("تعذر رفع الملف إلى Backblaze بعد عدة محاولات.");
 }
 
-function storageClient(env) {
-  return new AwsClient({
-    accessKeyId: env.B2_KEY_ID,
-    secretAccessKey: env.B2_APPLICATION_KEY,
-    service: "s3",
-    region: REGION
-  });
-}
-function objectUrl(bucket, key) {
-  const safeKey = key.split("/").map(encodeURIComponent).join("/");
-  return new URL(`/${encodeURIComponent(bucket)}/${safeKey}`, S3_ENDPOINT);
-}
 async function firestoreRunQueryWithToken(token, structuredQuery) {
   const response = await fetch(
     "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents:runQuery",
@@ -795,27 +779,13 @@ export default {
         return json({ mediaUrl: `${url.origin}/v1/media/${key}`, objectKey: key });
       }
 
+      // Direct upload tickets are disabled until the storage provider can enforce
+      // the declared content length. The authenticated proxy route below validates
+      // the actual received byte count before storing any object.
       if (request.method === "POST" && url.pathname === "/v1/upload-ticket") {
-        const uid = (await verifyFirebaseToken(request)).sub;
-        const body = await request.json();
-        const mime = String(body.mimeType || "application/octet-stream").toLowerCase();
-        const name = String(body.fileName || "attachment").slice(0, 120);
-        const size = Number(body.size || 0);
-        if (!allowedMime(mime)) return json({ error: "نوع الملف غير مسموح." }, 415);
-        if (!Number.isFinite(size) || size <= 0 || size > MAX_FILE_BYTES) {
-          return json({ error: "حجم الملف يجب ألا يتجاوز 25 ميغابايت." }, 413);
-        }
-        const key = `chat-media/${uid}/${crypto.randomUUID()}.${extension(name, mime)}`;
-        const target = objectUrl(env.B2_BUCKET_NAME, key);
-        const signed = await storageClient(env).sign(target, {
-          method: "PUT",
-          headers: { "Content-Type": mime }
-        }, { aws: { signQuery: true }, expiresIn: 300 });
         return json({
-          uploadUrl: signed.url,
-          mediaUrl: `${url.origin}/v1/media/${key}`,
-          objectKey: key
-        });
+          error: "الرفع المباشر غير متاح حاليًا؛ استخدم نقطة الرفع الآمن /v1/media-upload."
+        }, 410);
       }
       if (request.method === "GET" && url.pathname.startsWith("/v1/media/")) {
         const claims = await verifyFirebaseToken(request);
