@@ -134,19 +134,31 @@ object WisalMessaging {
             return
         }
         val chatRef = db.collection("chats").document(chatId(otherUid))
-        // A transaction.get() on a not-yet-created chat requires read permission.
-        // Firestore rules intentionally allow only existing members to read chats,
-        // so the first contact attempt was denied before the chat could be created.
-        // A deterministic, idempotent merge lets rules evaluate this as create for
-        // a new chat and as a no-op update for an existing two-member chat.
-        val members = listOf(me, otherUid).sorted()
-        chatRef.set(
-            mapOf("members" to members),
-            com.google.firebase.firestore.SetOptions.merge()
-        ).addOnSuccessListener { onReady() }
+        // Existing conversations are read without rewriting their members array.
+        // Firestore rules permit authenticated reads of a missing chat document,
+        // then the client creates it with the deterministic two-member list.
+        chatRef.get()
+            .addOnSuccessListener { snapshot ->
+                if (snapshot.exists()) {
+                    val members = snapshot.get("members") as? List<*>
+                    if (members != null && members.contains(me) && members.contains(otherUid)) {
+                        onReady()
+                    } else {
+                        onError("لا تملك صلاحية فتح هذه المحادثة.")
+                    }
+                } else {
+                    val members = listOf(me, otherUid).sorted()
+                    chatRef.set(mapOf("members" to members))
+                        .addOnSuccessListener { onReady() }
+                        .addOnFailureListener { error ->
+                            android.util.Log.e("WisalMessaging", "ensureChat create failed", error)
+                            onError(error.localizedMessage ?: "تعذر إنشاء المحادثة.")
+                        }
+                }
+            }
             .addOnFailureListener { error ->
-                android.util.Log.e("WisalMessaging", "ensureChat failed", error)
-                onError(error.localizedMessage ?: "تعذر بدء المحادثة.")
+                android.util.Log.e("WisalMessaging", "ensureChat read failed", error)
+                onError(error.localizedMessage ?: "تعذر التحقق من صلاحية المحادثة.")
             }
     }
 
