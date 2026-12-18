@@ -11,6 +11,9 @@ import android.provider.ContactsContract
 import android.Manifest
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import android.widget.Toast
 import android.widget.VideoView
@@ -516,36 +519,49 @@ fun Chats(onOpen: (Person) -> Unit) {
                 loading = false
             } else {
                 loading = true
-                val resolved = arrayOfNulls<Person>(previews.size)
-                var remaining = previews.size
-                previews.forEachIndexed { index, preview ->
-                    com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                        .collection("publicProfiles").document(preview.otherUid).get()
+                error = ""
+                val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                val previewByUid = previews.associateBy { it.otherUid }
+                val chunks = previews.map { it.otherUid }.distinct().chunked(30)
+                val resolved = linkedMapOf<String, Person>()
+                var remaining = chunks.size
+                var firstFailure: String? = null
+
+                chunks.forEach { uidChunk ->
+                    db.collection("publicProfiles")
+                        .whereIn(com.google.firebase.firestore.FieldPath.documentId(), uidChunk)
+                        .get()
                         .addOnSuccessListener { snapshot ->
-                            val user = snapshot.toObject(WisalPublicProfile::class.java)
-                            if (user != null) {
-                                val name = user.displayName.ifBlank { "مستخدم وصال" }
-                                resolved[index] = Person(
-                                    name,
-                                    preview.lastMessage.ifBlank { "ابدأ المحادثة الآن" },
-                                    preview.time,
-                                    name.take(2),
-                                    uid = preview.otherUid,
-                                    photoUrl = user.photoUrl
-                                )
+                            snapshot.documents.forEach { document ->
+                                val preview = previewByUid[document.id]
+                                val user = document.toObject(WisalPublicProfile::class.java)
+                                if (preview != null && user != null) {
+                                    val name = user.displayName.ifBlank { "مستخدم وصال" }
+                                    resolved[document.id] = Person(
+                                        name,
+                                        preview.lastMessage.ifBlank { "ابدأ المحادثة الآن" },
+                                        preview.time,
+                                        name.take(2),
+                                        uid = document.id,
+                                        photoUrl = user.photoUrl
+                                    )
+                                }
                             }
                             remaining -= 1
                             if (remaining == 0) {
-                                conversations = resolved.filterNotNull()
+                                conversations = previews.mapNotNull { resolved[it.otherUid] }
                                 loading = false
                             }
                         }
-                        .addOnFailureListener {
+                        .addOnFailureListener { failure ->
+                            if (firstFailure == null) {
+                                firstFailure = failure.localizedMessage ?: "تعذر تحميل بعض الحسابات."
+                            }
                             remaining -= 1
                             if (remaining == 0) {
-                                conversations = resolved.filterNotNull()
+                                conversations = previews.mapNotNull { resolved[it.otherUid] }
+                                error = firstFailure.orEmpty()
                                 loading = false
-                                error = it.localizedMessage ?: "تعذر تحميل بعض الحسابات."
                             }
                         }
                 }
@@ -2263,14 +2279,26 @@ fun GroupMembersDialog(group: WisalGroup, onDismiss: () -> Unit, onLeft: () -> U
     val myUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
     LaunchedEffect(group.id, group.members) {
         val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
-        val found = linkedMapOf<String, WisalPublicProfile>()
-        group.members.forEach { memberId ->
-            runCatching {
-                val snap = db.collection("publicProfiles").document(memberId).get().await()
-                snap.toObject(WisalPublicProfile::class.java)?.let { found[memberId] = it.copy(uid = memberId) }
-            }
+        val memberIds = group.members.distinct()
+        val chunks = memberIds.chunked(30)
+        val loadedProfiles = coroutineScope {
+            chunks.map { uidChunk ->
+                async {
+                    runCatching {
+                        db.collection("publicProfiles")
+                            .whereIn(com.google.firebase.firestore.FieldPath.documentId(), uidChunk)
+                            .get()
+                            .await()
+                            .documents
+                            .mapNotNull { document ->
+                                document.toObject(WisalPublicProfile::class.java)
+                                    ?.copy(uid = document.id)
+                            }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
         }
-        profiles = found
+        profiles = loadedProfiles.associateBy { it.uid }
         loading = false
     }
     if (memberPendingRemoval != null) {
