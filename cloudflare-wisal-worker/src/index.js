@@ -1,8 +1,4 @@
-import { AwsClient } from "aws4fetch";
-
 const PROJECT_ID = "wisal-f7bb5";
-const REGION = "us-east-005";
-const S3_ENDPOINT = "https://s3.us-east-005.backblazeb2.com";
 const SERVICE_NAME = "wisal-android";
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["image/", "video/", "audio/"];
@@ -280,18 +276,6 @@ async function b2NativeUpload(env, key, mime, bytes) {
   throw lastError || new Error("تعذر رفع الملف إلى Backblaze بعد عدة محاولات.");
 }
 
-function storageClient(env) {
-  return new AwsClient({
-    accessKeyId: env.B2_KEY_ID,
-    secretAccessKey: env.B2_APPLICATION_KEY,
-    service: "s3",
-    region: REGION
-  });
-}
-function objectUrl(bucket, key) {
-  const safeKey = key.split("/").map(encodeURIComponent).join("/");
-  return new URL(`/${encodeURIComponent(bucket)}/${safeKey}`, S3_ENDPOINT);
-}
 async function firestoreRunQueryWithToken(token, structuredQuery) {
   const response = await fetch(
     "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/(default)/documents:runQuery",
