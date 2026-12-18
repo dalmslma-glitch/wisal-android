@@ -371,6 +371,7 @@ fun WisalApp(
     notificationTarget: WisalNotificationTarget? = null,
     onNotificationHandled: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val settingsPrefs = remember(context) { context.getSharedPreferences("wisal_settings", 0) }
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     var darkMode by remember { mutableStateOf(settingsPrefs.getBoolean("dark_mode", systemDark)) }
@@ -379,7 +380,6 @@ fun WisalApp(
     var selectedGroup by remember { mutableStateOf<WisalGroup?>(null) }
     var showSplash by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     LaunchedEffect(notificationTarget) {
         val target = notificationTarget ?: return@LaunchedEffect
         val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
@@ -1513,6 +1513,7 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
 
 @Composable
 fun Bubble(text: String, mine: Boolean) {
+    val darkChat = MaterialTheme.colorScheme.background == Color(0xFF101A16)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
         Surface(color = if (mine) (if (darkChat) Color(0xFF174B32) else Color(0xFFD9FDD3)) else MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
             Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Ink, fontSize = 14.sp)
@@ -1795,6 +1796,7 @@ fun GroupsPage(onOpen: (WisalGroup) -> Unit) {
 @Composable
 fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
     val context = LocalContext.current
+    val darkChat = MaterialTheme.colorScheme.background == Color(0xFF101A16)
     val gifImageLoader = remember(context) {
         ImageLoader.Builder(context).components {
             if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
