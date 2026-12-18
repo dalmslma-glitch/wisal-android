@@ -516,36 +516,47 @@ fun Chats(onOpen: (Person) -> Unit) {
                 loading = false
             } else {
                 loading = true
-                val resolved = arrayOfNulls<Person>(previews.size)
-                var remaining = previews.size
-                previews.forEachIndexed { index, preview ->
-                    com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                        .collection("publicProfiles").document(preview.otherUid).get()
+                error = ""
+                val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                val previewByUid = previews.associateBy { it.otherUid }
+                val chunks = previews.map { it.otherUid }.distinct().chunked(30)
+                val resolved = linkedMapOf<String, Person>()
+                var remaining = chunks.size
+                var firstFailure: String? = null
+
+                chunks.forEach { uidChunk ->
+                    db.collection("publicProfiles")
+                        .whereIn(com.google.firebase.firestore.FieldPath.documentId(), uidChunk)
+                        .get()
                         .addOnSuccessListener { snapshot ->
-                            val user = snapshot.toObject(WisalPublicProfile::class.java)
-                            if (user != null) {
+                            snapshot.documents.forEach { document ->
+                                val preview = previewByUid[document.id] ?: return@forEach
+                                val user = document.toObject(WisalPublicProfile::class.java) ?: return@forEach
                                 val name = user.displayName.ifBlank { "مستخدم وصال" }
-                                resolved[index] = Person(
+                                resolved[document.id] = Person(
                                     name,
                                     preview.lastMessage.ifBlank { "ابدأ المحادثة الآن" },
                                     preview.time,
                                     name.take(2),
-                                    uid = preview.otherUid,
+                                    uid = document.id,
                                     photoUrl = user.photoUrl
                                 )
                             }
                             remaining -= 1
                             if (remaining == 0) {
-                                conversations = resolved.filterNotNull()
+                                conversations = previews.mapNotNull { resolved[it.otherUid] }
                                 loading = false
                             }
                         }
-                        .addOnFailureListener {
+                        .addOnFailureListener { failure ->
+                            if (firstFailure == null) {
+                                firstFailure = failure.localizedMessage ?: "تعذر تحميل بعض الحسابات."
+                            }
                             remaining -= 1
                             if (remaining == 0) {
-                                conversations = resolved.filterNotNull()
+                                conversations = previews.mapNotNull { resolved[it.otherUid] }
+                                error = firstFailure.orEmpty()
                                 loading = false
-                                error = it.localizedMessage ?: "تعذر تحميل بعض الحسابات."
                             }
                         }
                 }
