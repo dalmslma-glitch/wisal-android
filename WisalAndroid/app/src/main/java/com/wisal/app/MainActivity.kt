@@ -530,17 +530,19 @@ fun Chats(onOpen: (Person) -> Unit) {
                         .get()
                         .addOnSuccessListener { snapshot ->
                             snapshot.documents.forEach { document ->
-                                val preview = previewByUid[document.id] ?: return@forEach
-                                val user = document.toObject(WisalPublicProfile::class.java) ?: return@forEach
-                                val name = user.displayName.ifBlank { "مستخدم وصال" }
-                                resolved[document.id] = Person(
-                                    name,
-                                    preview.lastMessage.ifBlank { "ابدأ المحادثة الآن" },
-                                    preview.time,
-                                    name.take(2),
-                                    uid = document.id,
-                                    photoUrl = user.photoUrl
-                                )
+                                val preview = previewByUid[document.id]
+                                val user = document.toObject(WisalPublicProfile::class.java)
+                                if (preview != null && user != null) {
+                                    val name = user.displayName.ifBlank { "مستخدم وصال" }
+                                    resolved[document.id] = Person(
+                                        name,
+                                        preview.lastMessage.ifBlank { "ابدأ المحادثة الآن" },
+                                        preview.time,
+                                        name.take(2),
+                                        uid = document.id,
+                                        photoUrl = user.photoUrl
+                                    )
+                                }
                             }
                             remaining -= 1
                             if (remaining == 0) {
