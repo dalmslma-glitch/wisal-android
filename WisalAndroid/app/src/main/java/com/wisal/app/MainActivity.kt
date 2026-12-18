@@ -149,6 +149,12 @@ private val people = listOf(
 
 class MainActivity : ComponentActivity() {
     private val pushNotificationTarget = mutableStateOf<WisalNotificationTarget?>(null)
+    private var activityStarted = false
+    private val presenceAuthListener = FirebaseAuth.AuthStateListener { auth ->
+        if (activityStarted && auth.currentUser != null) {
+            updateMyPresence(true)
+        }
+    }
 
     private fun readNotificationTarget(source: Intent?): WisalNotificationTarget? {
         // Custom foreground notification extras are prefixed; FCM's automatic
@@ -204,11 +210,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        activityStarted = true
+        FirebaseAuth.getInstance().addAuthStateListener(presenceAuthListener)
         updateMyPresence(true)
     }
 
     override fun onStop() {
+        activityStarted = false
         updateMyPresence(false)
+        FirebaseAuth.getInstance().removeAuthStateListener(presenceAuthListener)
         super.onStop()
     }
 
