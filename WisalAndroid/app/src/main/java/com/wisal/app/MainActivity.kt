@@ -28,6 +28,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -370,6 +371,9 @@ fun WisalApp(
     notificationTarget: WisalNotificationTarget? = null,
     onNotificationHandled: () -> Unit = {}
 ) {
+    val settingsPrefs = remember(context) { context.getSharedPreferences("wisal_settings", 0) }
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    var darkMode by remember { mutableStateOf(settingsPrefs.getBoolean("dark_mode", systemDark)) }
     var tab by remember { mutableStateOf("الدردشات") }
     var selected by remember { mutableStateOf<Person?>(null) }
     var selectedGroup by remember { mutableStateOf<WisalGroup?>(null) }
@@ -421,7 +425,8 @@ fun WisalApp(
             selectedGroup != null -> selectedGroup = null
         }
     }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Navy2, secondary = Gold, background = Cream, surface = Panel, onSurface = Ink, onPrimary = Color.White)) {
+    val wisalColors = if (darkMode) darkColorScheme(primary = Color(0xFF45C879), secondary = Color(0xFF8DE3A9), background = Color(0xFF101A16), surface = Color(0xFF17231D), onSurface = Color(0xFFE8F1EC), onPrimary = Color(0xFF062B16), surfaceVariant = Color(0xFF24352B), onSurfaceVariant = Color(0xFFB3C4B8)) else lightColorScheme(primary = Color(0xFF078B48), secondary = Color(0xFF19B85A), background = Color(0xFFF7FAF8), surface = Color.White, onSurface = Color(0xFF17231D), onPrimary = Color.White, surfaceVariant = Color(0xFFEAF4ED), onSurfaceVariant = Color(0xFF64756B))
+    MaterialTheme(colorScheme = wisalColors) {
         CompositionLocalProvider(LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl) {
             if (showSplash) {
                 Box(Modifier.fillMaxSize().background(Color.White)) {
@@ -442,7 +447,7 @@ fun WisalApp(
                     },
                     containerColor = Cream,
                     bottomBar = {
-                        NavigationBar(modifier = Modifier.navigationBarsPadding(), containerColor = Color.White, contentColor = Ink) {
+                        NavigationBar(modifier = Modifier.navigationBarsPadding(), containerColor = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
                             val tabs = listOf(
                                 "الدردشات" to Icons.Default.ChatBubble,
                                 "الحالات" to Icons.Default.Circle,
@@ -457,9 +462,9 @@ fun WisalApp(
                                     icon = { Icon(icon, contentDescription = label) },
                                     label = { Text(label, fontSize = 10.sp) },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Gold, selectedTextColor = Gold,
-                                        unselectedIconColor = Color(0xFF777777), unselectedTextColor = Color(0xFF777777),
-                                        indicatorColor = Color(0xFFE7F5EC)
+                                        selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        indicatorColor = MaterialTheme.colorScheme.surfaceVariant
                                     )
                                 )
                             }
@@ -467,7 +472,7 @@ fun WisalApp(
                     }
                 ) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
-                        Header(tab, onSearchClick = { tab = "البحث عن مستخدم" }, onMenuClick = { showSettings = true })
+                        Header(tab, onSearchClick = { tab = "البحث عن مستخدم" }, onMenuClick = { showSettings = true }, darkMode = darkMode, onToggleTheme = { darkMode = !darkMode; settingsPrefs.edit().putBoolean("dark_mode", darkMode).apply() })
                         when (tab) {
                             "البحث عن مستخدم" -> SearchUsersPage(onOpen = { selected = it })
                             "الدردشات" -> Chats { selected = it }
@@ -486,17 +491,15 @@ fun WisalApp(
 }
 
 @Composable
-fun Header(title: String, onSearchClick: () -> Unit, onMenuClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().background(Navy).padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+fun Header(title: String, onSearchClick: () -> Unit, onMenuClick: () -> Unit, darkMode: Boolean, onToggleTheme: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).animateContentSize().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("WISAL", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("WISAL  •  تواصل أقرب", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
-        IconButton(onClick = onSearchClick) { Icon(Icons.Default.Search, null, tint = Color.White) }
-        IconButton(onClick = onMenuClick) { Icon(Icons.Default.MoreVert, null, tint = Gold) }
+        IconButton(onClick = onToggleTheme) { Icon(if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode, contentDescription = if (darkMode) "الوضع النهاري" else "الوضع الليلي", tint = MaterialTheme.colorScheme.primary) }
+        IconButton(onClick = onSearchClick) { Icon(Icons.Default.Search, "بحث", tint = MaterialTheme.colorScheme.onSurface) }
+        IconButton(onClick = onMenuClick) { Icon(Icons.Default.MoreVert, "المزيد", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -553,7 +556,7 @@ fun Chats(onOpen: (Person) -> Unit) {
         })
         onDispose { stop() }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         OutlinedTextField(
             value = query, onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -561,10 +564,10 @@ fun Chats(onOpen: (Person) -> Unit) {
             leadingIcon = { Icon(Icons.Default.Search, null, tint = Gold) },
             shape = RoundedCornerShape(22.dp), singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Ink, unfocusedTextColor = Ink,
-                focusedBorderColor = Gold, unfocusedBorderColor = Color.Transparent,
-                focusedContainerColor = Panel, unfocusedContainerColor = Panel,
-                cursorColor = Gold
+                focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                cursorColor = MaterialTheme.colorScheme.primary
             )
         )
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFB4AB), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
@@ -574,7 +577,7 @@ fun Chats(onOpen: (Person) -> Unit) {
             }
             conversations.isEmpty() -> Text(
                 "لا توجد محادثات بعد. افتح جهات اتصال هاتفك وادعُ أصدقاءك إلى وصال.",
-                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(20.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(20.dp)
             )
             else -> LazyColumn {
                 items(conversations.filter { it.name.contains(query, ignoreCase = true) }, key = { it.uid.orEmpty() }) { person ->
@@ -608,17 +611,17 @@ fun StatusStrip() {
 @Composable
 fun ChatRow(person: Person, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth().animateContentSize().clickable { onClick() }.padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AvatarFor(person.name, 44, person.photoUrl)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(person.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Text(person.message, color = Muted, fontSize = 12.sp, maxLines = 1)
+            Text(person.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            Text(person.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(person.time, color = Muted, fontSize = 11.sp)
+            Text(person.time, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             if (person.unread > 0) {
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.background(Gold, CircleShape).size(22.dp), contentAlignment = Alignment.Center) {
@@ -896,8 +899,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(ChatWallpapers[wallpaperIndex])) {
-        when (wallpaperIndex) {
+    val darkChat = MaterialTheme.colorScheme.background == Color(0xFF101A16)
+    Box(Modifier.fillMaxSize().background(if (darkChat) Color(0xFF101A16) else ChatWallpapers[wallpaperIndex])) {
+        if (!darkChat) when (wallpaperIndex) {
             8 -> Image(
                 painter = painterResource(R.drawable.wisal_birds_wallpaper),
                 contentDescription = "خلفية طيور ورسائل",
@@ -909,14 +913,14 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         }
         Column(Modifier.fillMaxSize().background(Color.Transparent).statusBarsPadding().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().height(54.dp).background(Navy).padding(horizontal = 2.dp),
+            Modifier.fillMaxWidth().height(58.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(modifier = Modifier.size(34.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+            IconButton(modifier = Modifier.size(34.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp)) }
             AvatarFor(person.name, 30, person.photoUrl)
             Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f)) {
-                Text(person.name, color = Gold, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+                Text(person.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
                 Text(
                     when {
                         person.uid == null -> "معاينة"
@@ -925,7 +929,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                         otherLastSeenText.isNotBlank() -> "آخر ظهور $otherLastSeenText"
                         else -> "محادثة وصال"
                     },
-                    color = if (otherTyping || otherOnline) Gold else Color(0xFF9EABC0), fontSize = 10.sp, maxLines = 1
+                    color = if (otherTyping || otherOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1
                 )
             }
             IconButton(modifier = Modifier.size(34.dp), onClick = { showPersonProfile = true }) { Icon(Icons.Default.Info, "الملف الشخصي", tint = Gold, modifier = Modifier.size(18.dp)) }
@@ -946,7 +950,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                     var itemActionsExpanded by remember(item.id) { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
                         Surface(
-                            color = if (mine) Color(0xFFD9FDD3) else Color.White,
+                            color = if (mine) (if (darkChat) Color(0xFF174B32) else Color(0xFFD9FDD3)) else MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp
                         ) {
                             Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp)) {
@@ -989,7 +993,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                         Text(item.fileName.ifBlank { item.text }, color = Ink)
                                     }
                                 } else {
-                                    Text(item.text, color = Ink, fontSize = 14.sp)
+                                    Text(item.text, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
                                 }
                                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(android.text.format.DateFormat.format("HH:mm", item.createdAt).toString(), color = Color(0xFF7A858C), fontSize = 9.sp)
@@ -1020,7 +1024,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
         if (sendError.isNotBlank()) {
             Text(sendError, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 12.dp), fontSize = 11.sp)
         }
-        Row(Modifier.fillMaxWidth().background(Navy).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(36.dp), onClick = { emojiPickerVisible.value = !emojiPickerVisible.value }) { Icon(Icons.Default.EmojiEmotions, null, tint = Gold) }
             IconButton(modifier = Modifier.size(36.dp), onClick = {
                 if (person.uid == null) sendError = "ابدأ محادثة حقيقية أولاً."
@@ -1034,9 +1038,9 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp), enabled = !otherBlocked, placeholder = { Text("اكتب رسالة...", color = Muted, fontSize = 13.sp) },
                 shape = RoundedCornerShape(24.dp), singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Ink, unfocusedTextColor = Ink,
-                    focusedBorderColor = Gold, unfocusedBorderColor = Color.Transparent,
-                    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, cursorColor = Gold
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary, unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = MaterialTheme.colorScheme.background, unfocusedContainerColor = MaterialTheme.colorScheme.background, cursorColor = MaterialTheme.colorScheme.primary
                 )
             )
             if (message.isBlank()) {
@@ -1510,7 +1514,7 @@ fun WisalAudioMessage(mediaUrl: String, mine: Boolean) {
 @Composable
 fun Bubble(text: String, mine: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.Start else Arrangement.End) {
-        Surface(color = if (mine) Color(0xFFD9FDD3) else Color.White, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
+        Surface(color = if (mine) (if (darkChat) Color(0xFF174B32) else Color(0xFFD9FDD3)) else MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp) {
             Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Ink, fontSize = 14.sp)
         }
     }
@@ -2000,7 +2004,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
                 var groupItemActionsExpanded by remember(msg.id) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.Start else Alignment.End) {
                     Text(if (mine) "أنت" else "عضو", color = Gold, fontSize = 10.sp)
-                    Surface(color = if (mine) Color(0xFFD9FDD3) else Color.White, shape = RoundedCornerShape(14.dp)) {
+                    Surface(color = if (mine) (if (darkChat) Color(0xFF174B32) else Color(0xFFD9FDD3)) else MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(14.dp)) {
                         Column(Modifier.padding(10.dp)) {
                             if (mine) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -2438,7 +2442,7 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
                 placeholder = { Text("ابحث في جهات اتصال هاتفك", color = Muted) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Navy2) },
                 singleLine = true, shape = RoundedCornerShape(22.dp),
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Ink, unfocusedTextColor = Ink, focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFFE3E8E6), focusedContainerColor = Color.White, unfocusedContainerColor = Color.White)
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = MaterialTheme.colorScheme.onSurface, unfocusedTextColor = MaterialTheme.colorScheme.onSurface, focusedBorderColor = Gold, unfocusedBorderColor = Color(0xFFE3E8E6), focusedContainerColor = Color.White, unfocusedContainerColor = Color.White)
             )
             if (loading || matching) {
                 Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
