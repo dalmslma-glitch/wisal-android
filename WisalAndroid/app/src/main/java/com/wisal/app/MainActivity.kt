@@ -919,7 +919,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(if (darkChat) Color(0xFF101A16) else ChatWallpapers[wallpaperIndex])) {
         if (!darkChat) when (wallpaperIndex) {
             8 -> Image(
-                painter = painterResource(R.drawable.wisal_birds_wallpaper),
+                painter = painterResource(R.drawable.wisal_birds_wallpaper_4k),
                 contentDescription = "خلفية طيور ورسائل",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
@@ -1104,7 +1104,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             when (index) {
-                                                8 -> Image(painter = painterResource(R.drawable.wisal_birds_wallpaper), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                                8 -> Image(painter = painterResource(R.drawable.wisal_birds_wallpaper_4k), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                                 in 6..7 -> WisalSpaceWallpaper(Modifier.fillMaxSize(), index)
                                                 else -> {
                                                     Box(Modifier.fillMaxSize().background(color))
@@ -2026,7 +2026,7 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         if (context.getSharedPreferences("wisal_settings", 0).getBoolean("read_receipts", true)) WisalMessaging.markGroupRead(group.id)
     }
     var emojiVisible by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().paint(painterResource(R.drawable.wisal_birds_wallpaper), contentScale = ContentScale.Crop).statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().paint(painterResource(R.drawable.wisal_birds_wallpaper_4k), contentScale = ContentScale.Crop).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).background(Navy).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(modifier = Modifier.size(38.dp), onClick = onBack) { Icon(Icons.Default.ArrowForward, null, tint = Color.White) }
             Avatar("مج", 34)
