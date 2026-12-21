@@ -25,7 +25,7 @@ object WisalCallSignaling {
             callback(false, "بيانات الاتصال غير صالحة."); return
         }
         db.collection("calls").document(callId).update(
-            mapOf(field to sdp, "${field.removeSuffix("Sdp")}Type" to "offer", "updatedAt" to System.currentTimeMillis())
+            mapOf(field to sdp, "${field.removeSuffix("Sdp")}Type" to field.removeSuffix("Sdp").lowercase(), "updatedAt" to System.currentTimeMillis())
         ).addOnSuccessListener { callback(true, null) }
             .addOnFailureListener { callback(false, it.localizedMessage ?: "تعذر حفظ بيانات الاتصال.") }
     }
