@@ -109,7 +109,7 @@ object WisalCallSignaling {
                         }
                     }
                     val usable = servers.ifEmpty { fallback }
-                    val turnAvailable = usable.any { it.url.startsWith("turn:", true) || it.url.startsWith("turns:", true) }
+                    val turnAvailable = usable.any { server -> server.urls.any { url -> url.startsWith("turn:", true) || url.startsWith("turns:", true) } }
                     main.post { callback(usable, turnAvailable) }
                 } catch (_: Exception) {
                     main.post { callback(fallback, false) }
