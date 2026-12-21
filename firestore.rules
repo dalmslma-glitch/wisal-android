@@ -326,8 +326,45 @@ service cloud.firestore {
       allow update: if signedIn()
         && (resource.data.callerUid == request.auth.uid
           || resource.data.receiverUid == request.auth.uid)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status in ['accepted', 'rejected', 'ended', 'missed'];
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && request.resource.data.status in ['accepted', 'rejected', 'ended', 'missed']
+          )
+          || (
+            resource.data.callerUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offerSdp', 'offerType', 'updatedAt'])
+            && request.resource.data.offerSdp is string
+            && request.resource.data.offerSdp.size() <= 200000
+            && request.resource.data.offerType == 'offer'
+          )
+          || (
+            resource.data.receiverUid == request.auth.uid
+            && resource.data.offerSdp is string
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answerSdp', 'answerType', 'updatedAt'])
+            && request.resource.data.answerSdp is string
+            && request.resource.data.answerSdp.size() <= 200000
+            && request.resource.data.answerType == 'answer'
+          )
+        );
+      match /candidates/{candidateId} {
+        allow read: if signedIn()
+          && (get(/databases/$(database)/documents/calls/$(callId)).data.callerUid == request.auth.uid
+            || get(/databases/$(database)/documents/calls/$(callId)).data.receiverUid == request.auth.uid);
+        allow create: if signedIn()
+          && (get(/databases/$(database)/documents/calls/$(callId)).data.callerUid == request.auth.uid
+            || get(/databases/$(database)/documents/calls/$(callId)).data.receiverUid == request.auth.uid)
+          && request.resource.data.keys().hasOnly(['senderUid', 'candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt'])
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.candidate is string
+          && request.resource.data.candidate.size() <= 4096
+          && request.resource.data.sdpMid is string
+          && request.resource.data.sdpMLineIndex is int
+          && request.resource.data.sdpMLineIndex >= 0
+          && request.resource.data.sdpMLineIndex <= 32
+          && request.resource.data.createdAt is int;
+        allow update, delete: if false;
+      }
       allow delete: if false;
     }
 
