@@ -9,7 +9,6 @@ dependencyResolutionManagement {
             url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
         }
         mavenCentral()
-        maven { url = uri("https://github.com/jitsi/jitsi-maven-repository/raw/master/releases") }
     }
 }
 rootProject.name = "Wisal"
