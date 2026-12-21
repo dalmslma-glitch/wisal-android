@@ -789,7 +789,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
                 putExtra(WisalWebRtcCallActivity.EXTRA_CALL_ID, call.id)
                 putExtra(WisalWebRtcCallActivity.EXTRA_VIDEO, call.type == "video")
                 putExtra(WisalWebRtcCallActivity.EXTRA_CALLER, true)
-                putExtra(WisalWebRtcCallActivity.EXTRA_PEER_NAME, person.displayName)
+                putExtra(WisalWebRtcCallActivity.EXTRA_PEER_NAME, person.name)
             })
         } catch (error: Exception) {
             WisalCalls.updateStatus(call.id, "missed")
