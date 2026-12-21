@@ -21,9 +21,6 @@ import android.widget.MediaController
 import android.os.Build
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
-import java.net.URL
-import org.jitsi.meet.sdk.JitsiMeetActivity
-import org.jitsi.meet.sdk.JitsiMeetConferenceOptions
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -290,20 +287,15 @@ private fun IncomingCallHost() {
     var callError by remember { mutableStateOf("") }
     val launchCall: (WisalCall) -> Unit = { call ->
         try {
-            val options = JitsiMeetConferenceOptions.Builder()
-                .setServerURL(URL("https://meet.jit.si"))
-                .setRoom(call.room)
-                .setAudioOnly(call.type == "audio")
-                .setAudioMuted(false)
-                .setVideoMuted(call.type == "audio")
-                .setFeatureFlag("welcomepage.enabled", false)
-                .setConfigOverride("requireDisplayName", true)
-                .build()
-            WisalCalls.markActiveCall(call.id)
-            JitsiMeetActivity.launch(context, options)
+            context.startActivity(Intent(context, WisalWebRtcCallActivity::class.java).apply {
+                putExtra(WisalWebRtcCallActivity.EXTRA_CALL_ID, call.id)
+                putExtra(WisalWebRtcCallActivity.EXTRA_VIDEO, call.type == "video")
+                putExtra(WisalWebRtcCallActivity.EXTRA_CALLER, false)
+                putExtra(WisalWebRtcCallActivity.EXTRA_PEER_NAME, "مكالمة واردة")
+            })
         } catch (error: Exception) {
             WisalCalls.updateStatus(call.id, "missed")
-            callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
+            callError = error.localizedMessage ?: "تعذر فتح مكالمة وصال."
         }
     }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -791,22 +783,17 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
     var incomingCall by remember(person.uid) { mutableStateOf<WisalCall?>(null) }
     var callError by remember { mutableStateOf("") }
     var requestedCallType by remember { mutableStateOf("audio") }
-    val launchJitsiCall: (WisalCall) -> Unit = { call ->
+    val launchNativeCall: (WisalCall) -> Unit = { call ->
         try {
-            val options = JitsiMeetConferenceOptions.Builder()
-                .setServerURL(URL("https://meet.jit.si"))
-                .setRoom(call.room)
-                .setAudioOnly(call.type == "audio")
-                .setAudioMuted(false)
-                .setVideoMuted(call.type == "audio")
-                .setFeatureFlag("welcomepage.enabled", false)
-                .setConfigOverride("requireDisplayName", true)
-                .build()
-            WisalCalls.markActiveCall(call.id)
-            JitsiMeetActivity.launch(context, options)
+            context.startActivity(Intent(context, WisalWebRtcCallActivity::class.java).apply {
+                putExtra(WisalWebRtcCallActivity.EXTRA_CALL_ID, call.id)
+                putExtra(WisalWebRtcCallActivity.EXTRA_VIDEO, call.type == "video")
+                putExtra(WisalWebRtcCallActivity.EXTRA_CALLER, true)
+                putExtra(WisalWebRtcCallActivity.EXTRA_PEER_NAME, person.displayName)
+            })
         } catch (error: Exception) {
             WisalCalls.updateStatus(call.id, "missed")
-            callError = error.localizedMessage ?: "تعذر فتح شاشة المكالمة."
+            callError = error.localizedMessage ?: "تعذر فتح مكالمة وصال."
         }
     }
     val callPermissionLauncher = rememberLauncherForActivityResult(
@@ -818,7 +805,7 @@ fun ChatScreen(person: Person, onBack: () -> Unit) {
             val target = person.uid
             if (target != null) {
                 WisalCalls.create(target, requestedCallType) { call, problem ->
-                    if (call != null) launchJitsiCall(call)
+                    if (call != null) launchNativeCall(call)
                     else callError = problem ?: "تعذر بدء المكالمة."
                 }
             } else callError = "لا يمكن الاتصال بحساب المعاينة."
@@ -1936,64 +1923,8 @@ fun GroupChatScreen(group: WisalGroup, onBack: () -> Unit) {
         }
     }
     val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-    fun launchGroupCall(audioOnly: Boolean) {
-        if (startingGroupCall) return
-        startingGroupCall = true
-        groupCallError = ""
-        WisalMessaging.getOrCreateGroupCallRoom(group.id) { room, problem ->
-            startingGroupCall = false
-            if (room == null) {
-                groupCallError = problem ?: "تعذر بدء المكالمة الجماعية."
-            } else {
-                try {
-                    val options = JitsiMeetConferenceOptions.Builder()
-                        .setServerURL(URL("https://meet.jit.si"))
-                        .setRoom(room)
-                        .setAudioOnly(audioOnly)
-                        .setAudioMuted(false)
-                        .setVideoMuted(audioOnly)
-                        .setFeatureFlag("welcomepage.enabled", false)
-                        .setConfigOverride("requireDisplayName", true)
-                        .build()
-                    JitsiMeetActivity.launch(context, options)
-                } catch (callError: Exception) {
-                    groupCallError = callError.localizedMessage ?: "تعذر فتح شاشة المكالمة."
-                }
-            }
-        }
-    }
-    var pendingGroupCallAudioOnly by remember(group.id) { mutableStateOf<Boolean?>(null) }
-    val groupCallPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val audioOnly = pendingGroupCallAudioOnly
-        if (audioOnly != null) {
-            val required = if (audioOnly) listOf(Manifest.permission.RECORD_AUDIO)
-                else listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-            if (required.all { grants[it] == true }) {
-                launchGroupCall(audioOnly)
-            } else {
-                groupCallError = if (audioOnly) {
-                    "يلزم السماح للميكروفون لبدء المكالمة الجماعية."
-                } else {
-                    "يلزم السماح للميكروفون والكاميرا لبدء مكالمة الفيديو الجماعية."
-                }
-            }
-        }
-        pendingGroupCallAudioOnly = null
-    }
-    val startGroupCall: (Boolean) -> Unit = { audioOnly ->
-        val required = if (audioOnly) arrayOf(Manifest.permission.RECORD_AUDIO)
-            else arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-        val missing = required.filter {
-            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isEmpty()) {
-            launchGroupCall(audioOnly)
-        } else {
-            pendingGroupCallAudioOnly = audioOnly
-            groupCallPermissionLauncher.launch(missing.toTypedArray())
-        }
+    val startGroupCall: (Boolean) -> Unit = { _ ->
+        groupCallError = "المكالمات الجماعية داخل وصال قيد التطوير. مكالمات الصوت والفيديو الفردية تعمل عبر WebRTC."
     }
     var liveGroup by remember(group.id) { mutableStateOf(group) }
     DisposableEffect(group.id) {
