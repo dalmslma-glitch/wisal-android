@@ -70,14 +70,13 @@ class WisalWebRtcCallActivity : ComponentActivity() {
             var micOn by remember { mutableStateOf(true) }
             var cameraOn by remember { mutableStateOf(video) }
             var speakerOn by remember { mutableStateOf(true) }
-            var engineReady by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
                 engine = WisalWebRtcCallEngine(
                     this@WisalWebRtcCallActivity, callId, caller, video,
                     localRenderer!!, remoteRenderer!!,
                     onState = { state = it },
                     onError = { state = it }
-                ).also { it.start(); engineReady = true }
+                ).also { it.start() }
             }
             DisposableEffect(Unit) {
                 onDispose { engine?.finish() }
