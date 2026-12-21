@@ -84,7 +84,19 @@ class WisalWebRtcCallActivity : ComponentActivity() {
             }
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF25B86A), background = Color(0xFF07140D), surface = Color(0xFF10251A))) {
                 Box(Modifier.fillMaxSize().background(Color(0xFF07140D))) {
-                    AndroidView(factory = { remoteRenderer!! }, modifier = Modifier.fillMaxSize())
+                    if (video) {
+                        AndroidView(factory = { remoteRenderer!! }, modifier = Modifier.fillMaxSize())
+                    } else {
+                        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Surface(shape = CircleShape, color = Color(0xFF1D7544), modifier = Modifier.size(148.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.CallEnd, contentDescription = null, tint = Color.White, modifier = Modifier.size(64.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(18.dp))
+                            Text("وصال", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                        }
+                    }
                     if (video) {
                         AndroidView(
                             factory = { localRenderer!! },
