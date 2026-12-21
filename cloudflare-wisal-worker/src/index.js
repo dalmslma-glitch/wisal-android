@@ -392,6 +392,24 @@ export default {
         const result = await emailVerificationRequest(env, "verify", body.email, body.code);
         return json(result);
       }
+      if (request.method === "GET" && url.pathname === "/v1/calls/ice-config") {
+        const claims = await verifyFirebaseToken(request);
+        const iceServers = [{ urls: ["stun:stun.l.google.com:19302"] }];
+        const turnUrls = String(env.TURN_URLS || "").split(",").map(value => value.trim()).filter(Boolean);
+        if (turnUrls.length && env.TURN_SHARED_SECRET) {
+          const expires = Math.floor(Date.now() / 1000) + 3600;
+          const username = expires + ":" + claims.sub;
+          const key = await crypto.subtle.importKey(
+            "raw", new TextEncoder().encode(env.TURN_SHARED_SECRET),
+            { name: "HMAC", hash: "SHA-1" }, false, ["sign"]
+          );
+          const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(username));
+          const credential = btoa(String.fromCharCode(...new Uint8Array(signature)));
+          iceServers.push({ urls: turnUrls, username, credential });
+        }
+        return json({ iceServers, turnAvailable: iceServers.length > 1, expiresIn: 3600 });
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/calls/notify") {
         const claims = await verifyFirebaseToken(request);
         const body = await request.json();
