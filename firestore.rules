@@ -344,7 +344,7 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answerSdp', 'answerType', 'updatedAt'])
             && request.resource.data.answerSdp is string
             && request.resource.data.answerSdp.size() <= 200000
-            && request.resource.data.answerType == 'offer'
+            && request.resource.data.answerType == 'answer'
           )
         );
       match /candidates/{candidateId} {
