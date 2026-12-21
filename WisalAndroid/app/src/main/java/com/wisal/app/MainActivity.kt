@@ -2557,6 +2557,36 @@ fun ContactsPage(onOpen: (Person) -> Unit) {
     }
 }
 
+private fun startCallFromHistory(
+    context: android.content.Context,
+    targetUid: String,
+    callType: String,
+    onError: (String?) -> Unit
+) {
+    WisalCalls.create(targetUid, callType) { call, problem ->
+        if (call == null) {
+            onError(problem ?: "تعذر إعادة الاتصال.")
+        } else {
+            try {
+                val options = JitsiMeetConferenceOptions.Builder()
+                    .setServerURL(URL("https://meet.jit.si"))
+                    .setRoom(call.room)
+                    .setAudioOnly(call.type == "audio")
+                    .setAudioMuted(false)
+                    .setVideoMuted(call.type == "audio")
+                    .setFeatureFlag("welcomepage.enabled", false)
+                    .setConfigOverride("requireDisplayName", true)
+                    .build()
+                WisalCalls.markActiveCall(call.id)
+                JitsiMeetActivity.launch(context, options)
+            } catch (error: Exception) {
+                WisalCalls.updateStatus(call.id, "missed")
+                onError(error.localizedMessage ?: "تعذر فتح شاشة المكالمة.")
+            }
+        }
+    }
+}
+
 @Composable
 fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     val account = FirebaseAuth.getInstance().currentUser
@@ -2572,6 +2602,39 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
     var reportFeedback by remember { mutableStateOf("") }
     var callHistory by remember(account?.uid) { mutableStateOf(emptyList<WisalCall>()) }
     var callHistoryError by remember { mutableStateOf("") }
+    var pendingRedial by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var redialError by remember { mutableStateOf("") }
+    val redialPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val request = pendingRedial
+        if (request != null) {
+            val (targetUid, callType) = request
+            val required = if (callType == "video") listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                else listOf(Manifest.permission.RECORD_AUDIO)
+            if (required.all { grants[it] == true }) {
+                startCallFromHistory(context, targetUid, callType) { redialError = it.orEmpty() }
+            } else {
+                redialError = if (callType == "video") "يلزم السماح للميكروفون والكاميرا لمكالمة الفيديو."
+                    else "يلزم السماح للميكروفون لإجراء المكالمة."
+            }
+            pendingRedial = null
+        }
+    }
+    fun requestRedial(call: WisalCall) {
+        val targetUid = if (call.callerUid == account?.uid) call.receiverUid else call.callerUid
+        val required = if (call.type == "video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            else arrayOf(Manifest.permission.RECORD_AUDIO)
+        val missing = required.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (targetUid.isBlank()) {
+            redialError = "تعذر تحديد الطرف الآخر في هذه المكالمة."
+        } else if (missing.isNotEmpty()) {
+            pendingRedial = targetUid to call.type
+            redialPermissionLauncher.launch(missing.toTypedArray())
+        } else {
+            startCallFromHistory(context, targetUid, call.type) { redialError = it.orEmpty() }
+        }
+    }
     var blockedUsers by remember(account?.uid) { mutableStateOf(emptyList<WisalBlockedUser>()) }
     var blockedUsersError by remember { mutableStateOf("") }
     var unblockFeedback by remember { mutableStateOf("") }
@@ -2755,7 +2818,11 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                             Text("سجل مكالماتك الصوتية والمرئية محفوظ في حسابك.", color = Muted, fontSize = 12.sp)
                             if (callHistoryError.isNotBlank()) {
                                 Text(callHistoryError, color = Color(0xFFD32F2F), fontSize = 12.sp)
-                            } else if (callHistory.isEmpty()) {
+                            }
+                            if (redialError.isNotBlank()) {
+                                Text(redialError, color = Color(0xFFD32F2F), fontSize = 12.sp)
+                            }
+                            if (callHistoryError.isBlank() && callHistory.isEmpty()) {
                                 Text("لا توجد مكالمات مسجلة حتى الآن.", color = Muted, fontSize = 13.sp)
                             } else {
                                 callHistory.take(30).forEach { call ->
@@ -2784,6 +2851,13 @@ fun WisalSettingsDialog(onDismiss: () -> Unit, onSignOut: () -> Unit) {
                                         Column(Modifier.weight(1f)) {
                                             Text("مكالمة $kind $direction", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                             Text("$status • $date", color = Muted, fontSize = 11.sp)
+                                        }
+                                        IconButton(onClick = { requestRedial(call) }, modifier = Modifier.size(38.dp)) {
+                                            Icon(
+                                                if (call.type == "video") Icons.Default.Videocam else Icons.Default.Call,
+                                                contentDescription = "إعادة الاتصال",
+                                                tint = Navy2
+                                            )
                                         }
                                     }
                                     HorizontalDivider(color = Color(0xFFF0F2F1))
