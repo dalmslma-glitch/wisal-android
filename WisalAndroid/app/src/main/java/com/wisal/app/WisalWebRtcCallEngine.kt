@@ -51,6 +51,7 @@ class WisalWebRtcCallEngine(
     private var videoTrack: VideoTrack? = null
     private var capturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
+    private var cameraEglBase: EglBase? = null
     private var callListener: com.google.firebase.firestore.ListenerRegistration? = null
     private var candidateListener: com.google.firebase.firestore.ListenerRegistration? = null
     private var remoteDescriptionReady = false
@@ -102,8 +103,8 @@ class WisalWebRtcCallEngine(
                 ?: enumerator.deviceNames.firstOrNull()
             if (cameraName != null) {
                 capturer = enumerator.createCapturer(cameraName, null) as? CameraVideoCapturer
-                val egl = EglBase.create()
-                textureHelper = SurfaceTextureHelper.create("WISAL-Camera", egl.eglBaseContext)
+                cameraEglBase = EglBase.create()
+                textureHelper = SurfaceTextureHelper.create("WISAL-Camera", cameraEglBase!!.eglBaseContext)
                 videoSource = f.createVideoSource(false)
                 capturer?.initialize(textureHelper, context, videoSource?.capturerObserver)
                 capturer?.startCapture(1280, 720, 24)
@@ -272,6 +273,7 @@ class WisalWebRtcCallEngine(
         runCatching { audioSource?.dispose() }
         runCatching { capturer?.dispose() }
         runCatching { textureHelper?.dispose() }
+        runCatching { cameraEglBase?.release() }
         runCatching { peer?.close(); peer?.dispose() }
         runCatching { factory?.dispose() }
         runCatching { audioManager.isSpeakerphoneOn = false; audioManager.mode = AudioManager.MODE_NORMAL }
