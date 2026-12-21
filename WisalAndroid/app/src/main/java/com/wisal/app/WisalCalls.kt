@@ -19,8 +19,7 @@ data class WisalCall(
 )
 
 /**
- * Firestore-backed invitation/signalling for one-to-one Jitsi calls.
- * Media transport is provided by Jitsi; this class only coordinates invitations.
+ * Firestore-backed invitations and notification dispatch for native WISAL WebRTC calls.
  */
 object WisalCalls {
     private val db get() = FirebaseFirestore.getInstance()
